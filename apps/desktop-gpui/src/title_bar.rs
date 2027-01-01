@@ -25,7 +25,7 @@ pub(crate) fn menu_margin() -> Edges<Pixels> {
     }
     #[cfg(target_os = "macos")]
     {
-        margin.top += px(inset());
+        margin.top += px(buttons());
     }
     margin
 }
@@ -40,6 +40,14 @@ pub(crate) fn below(_: &Window) -> Pixels {
 pub(crate) fn inset() -> f32 {
     0.
 }
+/// The same where nothing else is at the top of the window.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn buttons() -> f32 {
+    0.
+}
+/// Something at the top of the window takes this much of it, and the buttons lie over that.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn give_way(_: f32) {}
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) fn around(content: Stateful<Div>, _: bool, _: &mut Window, _: &mut Context<Player>) -> AnyElement {
     content.into_any_element()
@@ -65,6 +73,7 @@ mod macos {
 
     thread_local! {
         static INSET: Cell<f32> = const { Cell::new(0.) };
+        static TAKEN: Cell<f32> = const { Cell::new(0.) };
         /// The next move of the pointer takes the window along.
         static GRABBED: Cell<bool> = const { Cell::new(false) };
     }
@@ -83,10 +92,17 @@ mod macos {
     /// Called for the main window alone, before its pages are laid out.
     pub(crate) fn measure(window: &Window) {
         INSET.set(height(window.is_fullscreen(), crate::ui_scale::current()));
+        TAKEN.set(0.);
     }
 
     pub(crate) fn inset() -> f32 {
+        (INSET.get() - TAKEN.get()).max(0.)
+    }
+    pub(crate) fn buttons() -> f32 {
         INSET.get()
+    }
+    pub(crate) fn give_way(by: f32) {
+        TAKEN.set(by);
     }
 
     /// The content, and over its top what the window is moved by.
@@ -96,7 +112,7 @@ mod macos {
         _: &mut Window,
         _: &mut Context<Player>,
     ) -> AnyElement {
-        if !main || inset() == 0. {
+        if !main || buttons() == 0. {
             return content.into_any_element();
         }
         let strip = canvas(
@@ -131,7 +147,7 @@ mod macos {
         .top_0()
         .left_0()
         .w_full()
-        .h(px(inset()));
+        .h(px(buttons()));
         div()
             .relative()
             .size_full()

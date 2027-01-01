@@ -56,6 +56,18 @@ async fn save_from(
     progress: watch::Sender<u64>,
 ) -> Result<PathBuf> {
     let expected = installer.checksum().ok_or(INVALID)?;
+    // It was downloaded before, and not run.
+    let kept = dir.join(&installer.name);
+    let size = kept.metadata().ok().map(|file| file.len());
+    if size == Some(installer.size)
+        && let Ok(mut file) = std::fs::File::open(&kept)
+    {
+        let mut hash = Sha256::new();
+        let same = std::io::copy(&mut file, &mut hash).is_ok();
+        if same && format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected) {
+            return Ok(kept);
+        }
+    }
     let mut response = http
         .download_response(start, |url| url.as_str() == start || asset_host(url))
         .await
@@ -216,6 +228,8 @@ mod tests {
         assert_eq!(path, dir.path().join(item.name.as_str()));
         assert_eq!(std::fs::read(&path).unwrap(), b"hello");
         assert_eq!(*seen.borrow(), 100);
+        // The same one is not fetched again: the server would not answer.
+        assert_eq!(run().await.unwrap(), path);
         std::fs::write(&path, "original").unwrap();
         assert!(run().await.is_err());
         assert_eq!(std::fs::read(path).unwrap(), b"original");
