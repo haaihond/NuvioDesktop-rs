@@ -663,6 +663,29 @@ thread_local! {
         = const { std::cell::Cell::new(None) };
 }
 
+const PROVIDERS_HEIGHT: f32 = 52.;
+// Leave space for the list padding and a result even when extra status rows appear.
+const RESULTS_MIN: f32 = 92.;
+
+fn compact_header(hero: f32, height: f32, inset: f32) -> (f32, bool) {
+    let short = inset > 0. && height < inset + hero + PROVIDERS_HEIGHT + RESULTS_MIN;
+    // The back button starts at 32 and is 48 points tall.
+    (inset + if short { 88. } else { hero }, short)
+}
+
+#[test]
+fn compact_streams_leave_room_for_results_below_the_window_buttons() {
+    for hero in [140., 220.] {
+        for height in [260., 300.] {
+            let (top, _) = compact_header(hero, height, 28.);
+            assert!(top >= 28. + 32. + 48.);
+            assert!(height - top - PROVIDERS_HEIGHT >= RESULTS_MIN);
+        }
+        assert_eq!(compact_header(hero, 576., 28.), (hero + 28., false));
+        assert_eq!(compact_header(hero, 300., 0.), (hero, false));
+    }
+}
+
 pub(super) fn screen(
     m: &Arc<MetaDetails>,
     vid: &str,
@@ -679,9 +702,13 @@ pub(super) fn screen(
         .iter()
         .find(|e| e.id == vid && e.season.is_some() && e.episode.is_some());
     let is_episode = m.kind != "movie" && ep.is_some();
-    let (narrow, left, hero_height) = match status::layout(width, height, is_episode) {
-        status::Layout::Compact { hero_height } => (true, 0., hero_height + crate::title_bar::inset()),
-        status::Layout::Wide { pane_left } => (false, pane_left, 0.),
+    let inset = crate::title_bar::inset();
+    let (narrow, left, hero_height, short) = match status::layout(width, height, is_episode) {
+        status::Layout::Compact { hero_height } => {
+            let (top, short) = compact_header(hero_height, height, inset);
+            (true, 0., top, short)
+        }
+        status::Layout::Wide { pane_left } => (false, pane_left, 0., false),
     };
     if let Some(message) = opening_message(a, cx) {
         return opening_scene(m, a, (width, height), Some(message), None, true, cx);
@@ -756,7 +783,17 @@ pub(super) fn screen(
         scene = scene.child(identity)
     } else {
         let header = col().absolute().top_0().left_0().w_full().h(px(hero_height));
-        let header = if let Some(e) = ep.filter(|_| is_episode) {
+        let header = if short {
+            let title = ep
+                .filter(|e| is_episode && !e.title.trim().is_empty())
+                .map_or_else(|| m.name.clone(), |e| e.title.clone());
+            header
+                .pt(px(inset + 32.))
+                .pl(px(80.))
+                .pr(px(16.))
+                .justify_center()
+                .child(text::text(18., 24.).truncate().child(title))
+        } else if let Some(e) = ep.filter(|_| is_episode) {
             let caption = match (e.season, e.episode) {
                 (Some(s), Some(n)) => crate::locale_format::text(
                     cx,
@@ -821,7 +858,7 @@ pub(super) fn screen(
     let mut chips = row()
         .id("stream-providers")
         .px(px(12.))
-        .h(px(52.))
+        .h(px(PROVIDERS_HEIGHT))
         .gap(px(8.))
         .overflow_x_scroll()
         .restrict_scroll_to_axis()
@@ -931,26 +968,40 @@ pub(super) fn screen(
         }))
     }
     let resume = a.stream_page.resume.as_ref().and_then(|resume| resume.text(cx));
-    pane = pane
-        .children(resume.map(|words| {
-            div()
+    let controls = |column: Div| {
+        column
+            .children(resume.map(|words| {
+                div()
+                    .flex_none()
+                    .self_start()
+                    .mb(px(8.))
+                    .when(narrow, |banner| banner.mt(px(8.)).ml(px(12.)))
+                    .px(px(14.))
+                    .py(px(10.))
+                    .rounded(px(18.))
+                    .bg(text::bright(0.08))
+                    .child(
+                        text::text(14., 20.)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(words),
+                    )
+            }))
+            .child(chips)
+            .children(active_scrapers(&groups, a, cx))
+            .children(shared_stream(m, vid, a, cx))
+    };
+    pane = if narrow && inset > 0. {
+        // Resume, active providers and party information can together fill a short pane.
+        pane.child(
+            controls(col().gap_0())
+                .id("stream-controls")
                 .flex_none()
-                .self_start()
-                .mb(px(8.))
-                .when(narrow, |banner| banner.mt(px(8.)).ml(px(12.)))
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(18.))
-                .bg(text::bright(0.08))
-                .child(
-                    text::text(14., 20.)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(words),
-                )
-        }))
-        .child(chips)
-        .children(active_scrapers(&groups, a, cx))
-        .children(shared_stream(m, vid, a, cx));
+                .max_h(px((height - hero_height - RESULTS_MIN).max(PROVIDERS_HEIGHT)))
+                .overflow_y_scroll(),
+        )
+    } else {
+        controls(pane)
+    };
     let shared = super::party::shared(a, m, vid, cx).is_some();
     let tone = super::scrollbar::Tone::themed(a);
     if let Some(list_state) = viewport.list.as_ref() {
