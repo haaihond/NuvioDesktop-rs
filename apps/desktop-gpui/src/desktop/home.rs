@@ -13,6 +13,7 @@ mod hero;
 mod hero_meta;
 pub(super) use hero_meta::capitalized;
 mod pager;
+pub(super) use pager::scroll_swipes;
 mod progress;
 pub(super) use hero::{banner_height, hero, persistent_background, round_button, shows_hero_slot};
 
@@ -70,6 +71,7 @@ impl Home {
     }
 
     pub(super) fn leave_hero_slot(&mut self) {
+        self.pager.let_go();
         self.placeholder_since.set(None);
         *self.metadata_fade.get_mut() = Default::default();
     }
