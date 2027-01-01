@@ -196,7 +196,7 @@ pub(super) fn button(a: &Desktop, cx: &Context<Player>) -> Option<Stateful<Div>>
         .role(Role::Button)
         .aria_label(label)
         .absolute()
-        .top(px(4.))
+        .top(px(4. + crate::title_bar::inset()))
         .left(px(8.))
         .size(px(48.))
         .flex()

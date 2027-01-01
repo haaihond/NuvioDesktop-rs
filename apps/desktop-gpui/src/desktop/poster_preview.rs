@@ -273,12 +273,12 @@ fn icon_action(control: Stateful<Div>, icon: &'static str, on: bool, a: &Desktop
         .bg(rgb(fill))
         .child(gpui::svg().path(icon).size(px(21.)).text_color(rgb(ink)))
 }
-fn place(anchor: Bounds<Pixels>, width: f32, height: f32, w: f32, h: f32) -> (f32, f32) {
+fn place(anchor: Bounds<Pixels>, (width, height): (f32, f32), top: f32, w: f32, h: f32) -> (f32, f32) {
     let x = f32::from(anchor.left()) + (f32::from(anchor.size.width) - w) / 2.;
     (
         // It takes all of a narrow window.
         x.max(16.).min(width - w - 16.).max(0.).max((width - w).min(16.)),
-        (f32::from(anchor.top()) - 24.).clamp(16., (height - h - 16.).max(16.)),
+        (f32::from(anchor.top()) - 24.).clamp(top, (height - h - 16.).max(top)),
     )
 }
 pub(super) fn overlay(
@@ -294,7 +294,8 @@ pub(super) fn overlay(
     let (m, b) = h.selection.as_ref()?;
     let data = a.data.as_ref()?;
     let w = width.min(420.);
-    let art_h = ((w - 2.) * 9. / 16.).min((height - 145.).max(80.));
+    let highest = 16. + crate::title_bar::inset();
+    let art_h = ((w - 2.) * 9. / 16.).min((height - 129. - highest).max(80.));
     let desc = m.description.as_deref().filter(|s| !s.trim().is_empty());
     let genres = m
         .genres
@@ -326,7 +327,7 @@ pub(super) fn overlay(
         + 12.
         + 40.
         + 18.;
-    let (x, y) = place(*b, width, height, w, art_h + body_h);
+    let (x, y) = place(*b, (width, height), highest, w, art_h + body_h);
     let shade = shell::colors(a).background.to_rgb_u32();
     let top = gpui::Corners {
         top_left: px(15.),
@@ -510,7 +511,7 @@ pub(super) fn overlay(
             .left(px(x))
             .top(px(y))
             .w(px(w))
-            .max_h(px((height - 32.).max(128.)))
+            .max_h(px((height - 16. - highest).max(128.)))
             .gap_0()
             .rounded(px(16.))
             .border_1()
@@ -543,9 +544,11 @@ mod tests {
     #[test]
     fn preview_bounds_stay_inside_small_and_large_windows() {
         let b = Bounds::new(gpui::point(px(880.), px(670.)), gpui::size(px(144.), px(216.)));
-        assert_eq!(place(b, 1024., 768., 420., 340.), (588., 412.));
+        assert_eq!(place(b, (1024., 768.), 16., 420., 340.), (588., 412.));
         let b = Bounds::new(gpui::point(px(3.), px(2.)), gpui::size(px(144.), px(216.)));
-        assert_eq!(place(b, 640., 480., 420., 340.), (16., 16.));
+        assert_eq!(place(b, (640., 480.), 16., 420., 340.), (16., 16.));
+        // Below the buttons of the window.
+        assert_eq!(place(b, (640., 480.), 44., 420., 340.), (16., 44.));
     }
 }
 

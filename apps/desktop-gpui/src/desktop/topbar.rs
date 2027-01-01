@@ -450,7 +450,7 @@ pub(super) fn render(
     div()
         .id("top-navigation")
         .absolute()
-        .top(px(10.))
+        .top(px(10. + crate::title_bar::inset()))
         .left_0()
         .right_0()
         .h(px(height))

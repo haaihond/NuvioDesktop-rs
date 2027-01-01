@@ -271,6 +271,10 @@ where
             window_min_size: Some(min_size),
             display_id,
             app_id: Some(APP_ID.into()),
+            #[cfg(target_os = "macos")]
+            titlebar: Some(title_bar::options()),
+            // The strip over the pages moves it (`title_bar.rs`).
+            app_owns_titlebar_drag: cfg!(target_os = "macos"),
             ..Default::default()
         },
         move |window, cx| {

@@ -178,7 +178,7 @@ fn panel(open: &Open, a: &Desktop, cx: &Context<Player>) -> Stateful<Div> {
         .role(Role::Menu)
         .track_focus(&open.focus)
         .w(px(width.clamp(180., 360.)))
-        .max_h(px((a.dropdown.1.get() - 16.).max(120.)))
+        .max_h(px((a.dropdown.1.get() - 16. - crate::title_bar::inset()).max(120.)))
         .py(px(8.))
         .rounded(px(12.))
         .bg(rgb(palette.background_card.to_rgb_u32()))

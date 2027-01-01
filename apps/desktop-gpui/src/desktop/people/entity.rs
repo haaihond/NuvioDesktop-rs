@@ -386,7 +386,7 @@ fn waiting(a: &Desktop, width: f32, cx: &Context<Player>) -> Div {
     div()
         .size_full()
         .overflow_hidden()
-        .pt(px(56.))
+        .pt(px(56. + crate::title_bar::inset()))
         .flex()
         .flex_col()
         .child(
@@ -453,6 +453,8 @@ pub(super) fn render(
             .text_color(rgb(MUTED))
             .child(tr(cx, "catalog_empty_title", "No titles found"))
     };
+    // The titles of a wide window begin below its buttons already.
+    let bar_top = if width < WIDE { 8. + crate::title_bar::inset() } else { 8. };
     let mover = state.mover.area(&state.page, gpui::Axis::Vertical, |_, _| {});
     let list = |content: Div| {
         div()
@@ -468,14 +470,14 @@ pub(super) fn render(
                     .track_scroll(&state.page)
                     .child(content),
             )
-            .child(scrollbar::vertical("entity-page-bar", &state.page, tone()))
+            .child(scrollbar::vertical("entity-page-bar", &state.page, tone()).top(bar_top))
     };
     if width < WIDE {
         let content = if data.rails.is_empty() {
             empty()
         } else {
             div()
-                .pt(px(56.))
+                .pt(px(56. + crate::title_bar::inset()))
                 .pb(px(32.))
                 .flex()
                 .flex_col()
@@ -515,7 +517,7 @@ pub(super) fn render(
         div()
             .relative()
             .size_full()
-            .pt(px(34.))
+            .pt(px(34. + crate::title_bar::inset()))
             .flex()
             .child(side)
             .child(div().flex_none().w(px(1.)).h_full().bg(rgba(OUTLINE << 8 | 77)))

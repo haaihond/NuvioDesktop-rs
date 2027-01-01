@@ -419,7 +419,7 @@ pub(super) fn render(
         .w_full()
         .relative()
         .px(px(24.))
-        .when(tablet, |p| p.h_full())
+        .when(tablet, |p| p.h_full().pt(px(crate::title_bar::inset())))
         .when(!tablet, |p| {
             p.min_h_full().justify_start().pt(px(60.)).pb(px(32.))
         })

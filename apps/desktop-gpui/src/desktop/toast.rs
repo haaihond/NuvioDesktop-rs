@@ -106,10 +106,11 @@ pub(super) fn overlay(a: &Desktop) -> Option<AnyElement> {
         .role(Role::Status)
         .aria_label(text.clone())
         .child(text.clone());
+    let top = 12. + crate::title_bar::inset();
     Some(
         div()
             .absolute()
-            .top(px(12.))
+            .top(px(top))
             .left(px(16.))
             .right(px(16.))
             .flex()
@@ -118,7 +119,7 @@ pub(super) fn overlay(a: &Desktop) -> Option<AnyElement> {
             .with_animation(
                 ("toast", *id),
                 Animation::new(SLIDE).with_easing(motion::ease_out),
-                |line, t| line.top(px(12. - 46. * (1. - t))).opacity(t),
+                move |line, t| line.top(px(top - (top + 34.) * (1. - t))).opacity(t),
             )
             .into_any_element(),
     )

@@ -680,7 +680,7 @@ pub(super) fn screen(
         .find(|e| e.id == vid && e.season.is_some() && e.episode.is_some());
     let is_episode = m.kind != "movie" && ep.is_some();
     let (narrow, left, hero_height) = match status::layout(width, height, is_episode) {
-        status::Layout::Compact { hero_height } => (true, 0., hero_height),
+        status::Layout::Compact { hero_height } => (true, 0., hero_height + crate::title_bar::inset()),
         status::Layout::Wide { pane_left } => (false, pane_left, 0.),
     };
     if let Some(message) = opening_message(a, cx) {

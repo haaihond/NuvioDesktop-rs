@@ -226,6 +226,16 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
     let addon_page = matches!(state.page, Page::Section(Section::Addons));
     let inline_addons = addon_page && state.data.is_some() && addons_inline(width, rail);
     let standalone_addons = addon_page && !inline_addons;
+    // These go on under the window's buttons and keep their own controls below them.
+    let under = match &state.page {
+        page if super::settings::is_settings_page(page) => !standalone_addons,
+        Page::Section(Section::Home) => super::home::shows_hero_slot(state),
+        Page::Details(_) | Page::Opening(_) | Page::Streams { .. } | Page::People(_) => true,
+        Page::Starting | Page::Auth | Page::Profiles(_) => true,
+        _ => false,
+    };
+    let inset = if under { 0. } else { crate::title_bar::inset() };
+    let page_height = height - inset;
     let full_calendar = matches!(state.page, Page::Calendar);
     let own_page = super::library::own_page(&state.page) || matches!(state.page, Page::EditProfile(_) | Page::Party);
     let own_header = full_calendar || own_page;
@@ -326,7 +336,7 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
         }));
     let person_page = matches!(a.page, Page::People(_));
     let mut page = match &a.page {
-        Page::Calendar => super::calendar::render(a, (width, height), window, cx),
+        Page::Calendar => super::calendar::render(a, (width, page_height), window, cx),
         Page::Party => super::party::render(a, window, cx),
         Page::LibraryExtras(s) => super::library::view(s, a, width, window, cx),
         Page::Starting => match a.startup_picker.as_ref().filter(|_| a.loading) {
@@ -385,7 +395,7 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
                     p
                 }
                 Section::Search => super::catalog::search_view(a, width - rail, window, cx),
-                Section::Library => super::library::saved::render(a, width - rail, height, window, cx),
+                Section::Library => super::library::saved::render(a, width - rail, page_height, window, cx),
                 Section::Addons => {
                     let content = super::settings::addons::screen(a, cx);
                     if inline_addons {
@@ -402,7 +412,7 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
         Page::Streams { meta, video, rows } => {
             super::streams::screen(meta, video, rows, a, width, height, cx)
         }
-        Page::Catalog(r) => super::catalog::screen(a, r, width, height, cx),
+        Page::Catalog(r) => super::catalog::screen(a, r, width, page_height, cx),
         Page::Setting(name) if super::settings::handles(name) => {
             super::settings::render(name, a, width - rail, cx)
         }
@@ -418,6 +428,7 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
             cx,
         );
     }
+    root = root.when(inset > 0., |root| root.child(div().h(px(inset)).flex_none()));
     let top = main.filter(|_| !side);
     match top {
         // They go on under the bar when they scroll. The banner begins there.
@@ -523,7 +534,12 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
             _ => None,
         };
         let tone = tone.unwrap_or_else(|| super::scrollbar::Tone::themed(a));
-        super::scrollbar::vertical("page-scrollbar", position, tone)
+        let bar = super::scrollbar::vertical("page-scrollbar", position, tone);
+        if under {
+            bar.top(8. + crate::title_bar::inset())
+        } else {
+            bar
+        }
     });
     let drags = matches!(a.page, Page::Section(Section::Home) | Page::Details(_));
     let player = cx.weak_entity();

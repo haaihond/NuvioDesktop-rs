@@ -225,7 +225,7 @@ struct Room {
     height: f32,
 }
 
-fn room(width: f32, height: f32, status: bool, ink: &Ink) -> Room {
+fn room(width: f32, height: f32, inset: f32, status: bool, ink: &Ink) -> Room {
     let (narrow, short) = (width < DESKTOP, height <= 680.);
     let side = (width * 0.04).clamp(28., 52.);
     let left = if narrow { 24. } else { side };
@@ -233,7 +233,7 @@ fn room(width: f32, height: f32, status: bool, ink: &Ink) -> Room {
         (true, _) => 24.,
         (_, true) => 28.,
         _ => side,
-    };
+    } + inset;
     // `--rail-bottom-clearance`: the bar at the bottom stays in sight.
     let clearance = metrics(width).bottom + 90.;
     let mut bottom = if short || narrow {
@@ -269,7 +269,7 @@ impl Player {
             .as_ref()
             .map(|panel| panel.sync.clone())
             .filter(|sync| !sync.is_empty());
-        let room = room(width, height, sync.is_some(), ink);
+        let room = room(width, height, self.top_inset(), sync.is_some(), ink);
         let text = |key, fallback: &'static str| crate::locale::tr(cx, key, fallback);
         let title = match panel {
             Panel::Audio => text("compose_player_audio_tracks", "Audio Tracks"),
@@ -877,6 +877,18 @@ mod tests {
         let [languages, options] = columns(832., [(250., 0.8), (400., 1.2)]);
         assert!((languages - 332.8).abs() < 0.01 && (options - 499.2).abs() < 0.01);
         assert_eq!(columns(100., [(250., 0.8), (400., 1.2)]), [250., 400.]);
+    }
+
+    #[test]
+    fn rails_below_the_buttons_of_the_window_end_where_they_did() {
+        let ink = Ink::new(crate::hud::ink::plain(), 1_440.);
+        let end = |room: &Room| room.top + room.heading + room.height;
+        let (usual, lower) = (
+            room(1_440., 900., 0., false, &ink),
+            room(1_440., 900., 28., false, &ink),
+        );
+        assert_eq!(lower.top, usual.top + 28.);
+        assert!((end(&lower) - end(&usual)).abs() < 0.01);
     }
 
     #[test]

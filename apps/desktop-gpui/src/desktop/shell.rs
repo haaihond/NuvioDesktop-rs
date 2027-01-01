@@ -66,15 +66,18 @@ pub(super) struct Nav {
 const COLLAPSED: f32 = 68.;
 const EXPANDED: f32 = 192.;
 const ITEM: f32 = 56.;
-const PROFILE_TOP: f32 = 18.;
 const GLIDE: Duration = Duration::from_millis(200);
 const LABEL_FADE: Duration = Duration::from_millis(160);
+
+fn profile_top() -> f32 {
+    18. + crate::title_bar::inset()
+}
 
 /// How far the open list of profiles pushes the centred tabs down.
 fn tabs_shift(height: f32, stack: Option<f32>) -> f32 {
     let tabs = ITEM * TABS.len() as f32;
     let centred = ((height - tabs) / 2.).max(0.);
-    let top = stack.map_or(0., |stack| PROFILE_TOP + ITEM + 6. + stack + 12.);
+    let top = stack.map_or(0., |stack| profile_top() + ITEM + 6. + stack + 12.);
     (top - centred).max(0.).min((height - tabs - centred).max(0.))
 }
 
@@ -175,7 +178,7 @@ pub(super) fn sidebar(
     let profile = div()
         .id("sidebar-profile")
         .absolute()
-        .top(px(PROFILE_TOP))
+        .top(px(profile_top()))
         .left_0()
         .right_0()
         .h(px(ITEM))
@@ -279,7 +282,7 @@ pub(super) fn sidebar(
             bar.child(
                 div()
                     .absolute()
-                    .top(px(PROFILE_TOP + ITEM + 6.))
+                    .top(px(profile_top() + ITEM + 6.))
                     .left(px((EXPANDED - 156.) / 2.))
                     .child(profile_switcher::stack(a, cx)),
             )

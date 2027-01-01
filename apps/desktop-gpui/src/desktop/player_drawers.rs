@@ -429,6 +429,7 @@ impl Player {
             Drawer::Sources(sources) => self.sources_panel(sources, meta, cx),
             Drawer::Submission => return None,
         };
+        let ends = if height <= 680. { 18. } else { pad };
         let panel = content
             .absolute()
             .top_0()
@@ -438,7 +439,8 @@ impl Player {
             .flex()
             .flex_col()
             .px(px(pad))
-            .py(px(if height <= 680. { 18. } else { pad }))
+            .pt(px(ends + self.top_inset()))
+            .pb(px(ends))
             .when(!narrow, |panel| panel.rounded_l(px(16.)))
             .bg(rgb(ink.elevated))
             .shadow(vec![gpui::BoxShadow {

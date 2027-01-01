@@ -160,7 +160,7 @@ impl Player {
     }
 
     pub(crate) fn toast_layer(&self, bottom: f32, party_pill: bool) -> Option<Div> {
-        let top = if party_pill { bottom + 50. } else { 20. };
+        let top = self.top_inset() + if party_pill { bottom + 50. } else { 20. };
         if self.hold_speed.active {
             let text = format!("{}x", self.interface.hold_speed);
             return Some(pill(text.into(), Some("icon-speed"), top));

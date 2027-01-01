@@ -330,10 +330,20 @@ impl Player {
             )
     }
 
+    /// Picture-in-picture is a window of its own, without the buttons of the main one.
+    pub(crate) fn top_inset(&self) -> f32 {
+        if self.pip.is_some() {
+            0.
+        } else {
+            crate::title_bar::inset()
+        }
+    }
+
     fn header(&self, m: Metrics, window: &Window, cx: &Context<Self>) -> Div {
         let full = window.is_fullscreen();
         let close = crate::locale::tr(cx, "compose_player_close", "Close player");
         let inset = if self.pip.is_some() { 10. } else { 0. };
+        let down = inset + self.top_inset();
         let circle = |item: Stateful<Div>, glyph| {
             item.size(px(m.header))
                 .bg(rgba(0x00000059))
@@ -341,7 +351,7 @@ impl Player {
         };
         row()
             .absolute()
-            .top(px(m.bottom + inset))
+            .top(px(m.bottom + down))
             .right(px(m.pad + inset))
             .gap(px(10.))
             .when(self.pip.is_some(), |row| {
@@ -985,8 +995,13 @@ impl Player {
 
 impl Render for Player {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let main = self.main_window == window.window_handle();
+        #[cfg(target_os = "macos")]
+        if main {
+            crate::title_bar::measure(window);
+        }
         let content = self.content(window, cx);
-        crate::title_bar::around(content, window, cx)
+        crate::title_bar::around(content, main, window, cx)
     }
 }
 
@@ -1230,7 +1245,7 @@ impl Player {
         });
         // Over the shades of the controls.
         let root = root.when(self.pip.is_none(), |root| {
-            root.children(self.content_warnings(m.pad, m.bottom, cx))
+            root.children(self.content_warnings(m.pad, m.bottom + self.top_inset(), cx))
         });
         let chapter_title = (visible
             && self.interface.chapter_title
