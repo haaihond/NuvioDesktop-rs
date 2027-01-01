@@ -426,7 +426,8 @@ pub(super) fn screen(
 
 /// The way back, which stays while the page scrolls.
 pub(super) fn overlay(pad: f32, cx: &Context<Player>) -> Div {
-    div().absolute().top(px(32.)).left(px(pad)).child(
+    let top = 32. + crate::title_bar::inset();
+    div().absolute().top(px(top)).left(px(pad)).child(
         div()
             .id("details-back")
             .role(Role::Button)

@@ -427,7 +427,7 @@ pub(in crate::desktop) fn round_button(
         .aria_label(label)
         .cursor_pointer()
         .absolute()
-        .top(px(32.))
+        .top(px(32. + crate::title_bar::inset()))
         .size(px(48.))
         .rounded_full()
         .bg(rgba(card << 8 | 209))

@@ -332,9 +332,9 @@ pub(super) fn layout(
     let top = if wide {
         112.
     } else if sidebar {
-        12.
+        12. + crate::title_bar::inset()
     } else {
-        super::topbar::CHROME + 12.
+        super::topbar::CHROME + 12. + crate::title_bar::inset()
     };
     let inset = if wide { 40. } else { 16. };
     let external_header = matches!(&a.page,Page::Setting(name) if !handles(name));

@@ -890,7 +890,7 @@ pub(super) fn render(
                 div()
                     .flex()
                     .size_full()
-                    .pt(px(34.))
+                    .pt(px(34. + crate::title_bar::inset()))
                     .child(
                         div()
                             .relative()
@@ -949,7 +949,7 @@ pub(super) fn render(
                     || loading_rails(a, wide, width),
                     |p| rails(p, state, a, &state.compact, width, false, cx),
                 );
-                let compact = bar("person-compact-scrollbar", &state.compact, a);
+                let compact = bar("person-compact-scrollbar", &state.compact, a).top(8. + crate::title_bar::inset());
                 div()
                     .relative()
                     .size_full()
@@ -969,7 +969,7 @@ pub(super) fn render(
                             })
                             .child(
                                 column()
-                                    .pt(px(48.))
+                                    .pt(px(48. + crate::title_bar::inset()))
                                     .pb(px(40.))
                                     .gap(px(24.))
                                     .child(ident.px(px(20.)))
@@ -999,7 +999,7 @@ pub(super) fn render(
         )
         .absolute()
         .left(px(inset))
-        .top(px(32.))
+        .top(px(32. + crate::title_bar::inset()))
         .size(px(48.))
         .rounded_full()
         .flex()

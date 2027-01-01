@@ -219,6 +219,7 @@ impl Player {
             .flex()
             .flex_col()
             .p(px(ink.size(24., 32.)))
+            .pt(px(ink.size(24., 32.) + self.top_inset()))
             .when(width >= DESKTOP, |sheet| sheet.rounded_l(px(16.)))
             .bg(rgb(ink.elevated))
             .child(

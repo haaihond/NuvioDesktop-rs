@@ -1,5 +1,6 @@
 //! The bar of the main window where the desktop leaves it to the app, as GNOME does on Wayland. X11,
-//! KDE, Windows and macOS put their own bar around the window, and none of this shows.
+//! KDE and Windows put their own bar around the window, and none of this shows. On macOS the pages go
+//! on under the bar, and only its three buttons show (`macos` below).
 //!
 //! The pages place much by the coordinates of the window. So that they do not have to know of the bar it
 //! is laid out below them, at the end of the window. `ui_scale.rs` takes the pointer there, and the
@@ -16,11 +17,15 @@ pub(crate) fn room(window: &Window) -> Size<Pixels> {
 
 /// How near a menu comes to the ends of what the pages have.
 pub(crate) fn menu_margin() -> Edges<Pixels> {
-    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(unused_mut))]
     let mut margin = Edges::all(px(8.));
     #[cfg(target_os = "linux")]
     {
         margin.bottom += px(frame().bar / crate::ui_scale::current());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        margin.top += px(inset());
     }
     margin
 }
@@ -30,12 +35,127 @@ pub(crate) fn menu_margin() -> Edges<Pixels> {
 pub(crate) fn below(_: &Window) -> Pixels {
     px(0.)
 }
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn around(content: Stateful<Div>, _: &mut Window, _: &mut Context<Player>) -> AnyElement {
+/// How far the controls at the top of the window stay from its edge, in the pages' own pixels.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn inset() -> f32 {
+    0.
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(crate) fn around(content: Stateful<Div>, _: bool, _: &mut Window, _: &mut Context<Player>) -> AnyElement {
     content.into_any_element()
 }
 #[cfg(target_os = "linux")]
 pub(crate) use linux::*;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::*;
+
+/// `configureMacosWindowBeforePeer`, `ProvideDesktopWindowInsets`: the window's buttons lie over the
+/// pages, which keep their own controls below them.
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::*;
+    use gpui::{
+        CursorStyle, HitboxBehavior, MouseButton, MouseDownEvent, MouseMoveEvent, TitlebarOptions, canvas,
+        div,
+    };
+    use std::cell::Cell;
+
+    /// In the pixels of the display.
+    const HEIGHT: f32 = 28.;
+
+    thread_local! {
+        static INSET: Cell<f32> = const { Cell::new(0.) };
+        /// The next move of the pointer takes the window along.
+        static GRABBED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(crate) fn options() -> TitlebarOptions {
+        TitlebarOptions {
+            appears_transparent: true,
+            ..Default::default()
+        }
+    }
+
+    fn height(fullscreen: bool, scale: f32) -> f32 {
+        if fullscreen { 0. } else { HEIGHT / scale }
+    }
+
+    /// Called for the main window alone, before its pages are laid out.
+    pub(crate) fn measure(window: &Window) {
+        INSET.set(height(window.is_fullscreen(), crate::ui_scale::current()));
+    }
+
+    pub(crate) fn inset() -> f32 {
+        INSET.get()
+    }
+
+    /// The content, and over its top what the window is moved by.
+    pub(crate) fn around(
+        content: Stateful<Div>,
+        main: bool,
+        _: &mut Window,
+        _: &mut Context<Player>,
+    ) -> AnyElement {
+        if !main || inset() == 0. {
+            return content.into_any_element();
+        }
+        let strip = canvas(
+            // A poster scrolled under the strip must not react to hover or secondary clicks. The page
+            // still scrolls there.
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::BlockMouseExceptScroll),
+            |_, hitbox, window, _| {
+                window.set_cursor_style(CursorStyle::Arrow, &hitbox);
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                    if phase.capture() {
+                        GRABBED.set(false);
+                    } else if hitbox.is_hovered(window) {
+                        cx.stop_propagation();
+                        if event.button != MouseButton::Left {
+                            return;
+                        }
+                        GRABBED.set(event.click_count == 1);
+                        if event.click_count == 2 {
+                            window.titlebar_double_click();
+                        }
+                    }
+                });
+                // A click alone must not start it: the second one of a double click would get lost.
+                window.on_mouse_event(|event: &MouseMoveEvent, phase, window, _| {
+                    if phase.capture() && GRABBED.take() && event.pressed_button == Some(MouseButton::Left) {
+                        window.start_window_move();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .w_full()
+        .h(px(inset()));
+        div()
+            .relative()
+            .size_full()
+            .child(content)
+            .child(strip)
+            .into_any_element()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_pages_leave_room_for_the_buttons_except_in_fullscreen() {
+            assert_eq!(height(false, 1.), 28.);
+            assert_eq!(height(false, 2.) * 2., 28.);
+            assert_eq!(height(true, 1.), 0.);
+            INSET.set(28.);
+            assert_eq!(super::super::menu_margin().top, px(36.));
+            INSET.set(0.);
+            assert_eq!(super::super::menu_margin().top, px(8.));
+        }
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -228,6 +348,7 @@ mod linux {
     /// The content, and the bar where the window needs one.
     pub(crate) fn around(
         content: Stateful<Div>,
+        _: bool,
         window: &mut Window,
         cx: &mut Context<Player>,
     ) -> AnyElement {

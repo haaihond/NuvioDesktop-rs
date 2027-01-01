@@ -331,7 +331,7 @@ impl Player {
             .absolute()
             .left_0()
             .right_0()
-            .top(px(m.bottom - 4.))
+            .top(px(m.bottom - 4. + self.top_inset()))
             .justify_center()
             .child(pill);
         Some(place.into_any_element())
@@ -409,6 +409,7 @@ impl Player {
             .flex()
             .flex_col()
             .p(px(ink.size(24., 32.)))
+            .pt(px(ink.size(24., 32.) + self.top_inset()))
             .when(width >= 760., |sheet| sheet.rounded_l(px(16.)))
             .bg(rgb(ink.elevated))
             .text_color(rgb(ink.text))
