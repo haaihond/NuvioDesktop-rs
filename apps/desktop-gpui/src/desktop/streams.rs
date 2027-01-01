@@ -668,21 +668,21 @@ const PROVIDERS_HEIGHT: f32 = 52.;
 const RESULTS_MIN: f32 = 92.;
 
 fn compact_header(hero: f32, height: f32, inset: f32) -> (f32, bool) {
-    let short = inset > 0. && height < inset + hero + PROVIDERS_HEIGHT + RESULTS_MIN;
+    let short = height < inset + hero + PROVIDERS_HEIGHT + RESULTS_MIN;
     // The back button starts at 32 and is 48 points tall.
     (inset + if short { 88. } else { hero }, short)
 }
 
 #[test]
-fn compact_streams_leave_room_for_results_below_the_window_buttons() {
+fn compact_streams_leave_room_for_results() {
     for hero in [140., 220.] {
-        for height in [260., 300.] {
-            let (top, _) = compact_header(hero, height, 28.);
-            assert!(top >= 28. + 32. + 48.);
+        for (height, inset) in [(260., 28.), (300., 28.), (260., 0.)] {
+            let (top, _) = compact_header(hero, height, inset);
+            assert!(top >= inset + 32. + 48.);
             assert!(height - top - PROVIDERS_HEIGHT >= RESULTS_MIN);
         }
         assert_eq!(compact_header(hero, 576., 28.), (hero + 28., false));
-        assert_eq!(compact_header(hero, 300., 0.), (hero, false));
+        assert_eq!(compact_header(hero, 576., 0.), (hero, false));
     }
 }
 
@@ -990,7 +990,7 @@ pub(super) fn screen(
             .children(active_scrapers(&groups, a, cx))
             .children(shared_stream(m, vid, a, cx))
     };
-    pane = if narrow && inset > 0. {
+    pane = if narrow {
         // Resume, active providers and party information can together fill a short pane.
         pane.child(
             controls(col().gap_0())

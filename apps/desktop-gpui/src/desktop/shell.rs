@@ -71,14 +71,13 @@ const LABEL_FADE: Duration = Duration::from_millis(160);
 
 const PROFILE_TOP: f32 = 18.;
 
-// Lay the controls out in order if the window buttons leave too little room for
+// Lay the controls out in order if a short window leaves too little room for
 // centred tabs, or the open switcher would push the last tab out of the window.
 fn stack_navigation(height: f32, inset: f32, stack: Option<f32>) -> bool {
     let tabs = ITEM * TABS.len() as f32;
     let profile_bottom = PROFILE_TOP + inset + ITEM;
-    inset > 0.
-        && (height < tabs + 2. * profile_bottom
-            || stack.is_some_and(|list| height < profile_bottom + 6. + list + 12. + tabs))
+    height < tabs + 2. * profile_bottom
+        || stack.is_some_and(|list| height < profile_bottom + 6. + list + 12. + tabs)
 }
 
 /// How far the open list of profiles pushes the centred tabs down.
@@ -398,11 +397,12 @@ impl Player {
 mod tests {
     use super::*;
     #[test]
-    fn window_buttons_do_not_push_the_profile_over_home() {
+    fn the_profile_never_covers_home() {
         assert!(stack_navigation(380., 28., None));
         assert!(stack_navigation(260., 28., None));
         assert!(!stack_navigation(428., 28., None));
         assert!(!stack_navigation(380., 0., None));
+        assert!(stack_navigation(371., 0., None));
         assert!(stack_navigation(480., 28., Some(140.)));
         assert!(!stack_navigation(700., 28., Some(140.)));
     }
