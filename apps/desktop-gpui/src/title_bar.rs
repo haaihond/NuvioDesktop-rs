@@ -100,14 +100,18 @@ mod macos {
             return content.into_any_element();
         }
         let strip = canvas(
-            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            // A poster scrolled under the strip must not react to hover or secondary clicks.
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::BlockMouse),
             |_, hitbox, window, _| {
                 window.set_cursor_style(CursorStyle::Arrow, &hitbox);
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                     if phase.capture() {
                         GRABBED.set(false);
-                    } else if event.button == MouseButton::Left && hitbox.is_hovered(window) {
+                    } else if hitbox.is_hovered(window) {
                         cx.stop_propagation();
+                        if event.button != MouseButton::Left {
+                            return;
+                        }
                         GRABBED.set(event.click_count == 1);
                         if event.click_count == 2 {
                             window.titlebar_double_click();
