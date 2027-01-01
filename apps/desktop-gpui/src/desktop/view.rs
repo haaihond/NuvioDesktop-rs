@@ -207,6 +207,7 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
     }
     v.apply_auth_blur(window, cx);
     super::toast::sync(v, cx);
+    super::settings::update_banner::watch(v, cx);
     if v.app().zoom.is_none()
         && let Some(focus) = v.app().focus_return.take()
     {
@@ -219,7 +220,10 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
         state.input_handles = Some(super::focus::Inputs::new(window, cx));
     }
     let width = f32::from(window.viewport_size().width);
-    let height = f32::from(crate::title_bar::room(window).height);
+    let whole = f32::from(crate::title_bar::room(window).height);
+    let (told, telling) = super::settings::update_banner::height(state, cx);
+    crate::title_bar::give_way(told);
+    let height = whole - told;
     let sidebar = super::shell::uses_sidebar(state, width);
     let rail = if sidebar { super::shell::reserved(state) } else { 0. };
     let narrow = width < 700.;
@@ -261,7 +265,7 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
         .page_fade
         .draw(&state.page, ground, window, cx.reduce_motion());
     let a: &Desktop = state;
-    a.dropdown.fits(height);
+    a.dropdown.fits(whole);
     let grown = |side: f32| side * (1. + super::poster_card::GROWTH);
     let look = super::poster_shelf::look(a);
     let posters = look.width.max(look.height);
@@ -297,7 +301,7 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
             });
         }
     });
-    let mut root = div()
+    let frame = div()
         .id("nuvio-desktop")
         .size_full()
         .flex()
@@ -333,7 +337,17 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
             if !v.catalog_key(event, size.width.into(), cx) {
                 v.desktop_key(event, window, cx);
             }
-        }));
+        }))
+        .children(super::settings::update_banner::render(a, told, telling, cx));
+    // The pages lie below the bar that tells of an update, and what opens over them has the whole window.
+    let mut root = div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .overflow_hidden()
+        .flex()
+        .flex_col();
     let person_page = matches!(a.page, Page::People(_));
     let mut page = match &a.page {
         Page::Calendar => super::calendar::render(a, (width, page_height), window, cx),
@@ -584,7 +598,9 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
         .when_some(top, |r, selected| {
             r.relative().child(super::topbar::render(a, selected, width, window.scale_factor(), cx))
         });
-    let root = root
+    let height = whole;
+    let root = frame
+        .child(root)
         .relative()
         .children(modal(super::series::season_actions::menu(a, cx)))
         .children(modal(super::library::downloads_overlay(a, height, window, cx)))
@@ -614,7 +630,10 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
         .children(modal(super::profile_editor::overlay(a, window, cx)))
         .children(modal(super::profile_switcher::popup(a, width, height, cx)))
         .children(super::toast::busy(a))
-        .children(super::toast::overlay(a))
+        .children(super::toast::overlay(a).map(|toast| {
+            let room = div().absolute().top(px(told)).left_0().right_0().bottom_0();
+            room.child(toast)
+        }))
         .children(super::spatial::hints::toolbar(a, cx))
         .child(a.wheel.area(&a.spatial))
         .child(a.spatial.finish())

@@ -43,6 +43,7 @@ mod playback;
 pub(super) mod plugins;
 #[path = "release_check.rs"]
 mod release_check;
+pub(super) use release_check::banner as update_banner;
 mod saved;
 mod search;
 pub(super) mod servers;
@@ -56,6 +57,7 @@ mod watching;
 #[derive(Default)]
 pub(super) struct Screen {
     update: release_check::Update,
+    banner: update_banner::Banner,
     category: Category,
     category_focus: OnceCell<[FocusHandle; CATEGORIES.len()]>,
     content_focus: OnceCell<FocusHandle>,

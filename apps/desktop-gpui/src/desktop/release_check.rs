@@ -1,4 +1,6 @@
-//! User-initiated beta discovery and verified installer downloads.
+//! Beta discovery and verified installer downloads, from About and from the bar that tells of an update.
+#[path = "update_banner.rs"]
+pub(in crate::desktop) mod banner;
 #[path = "release_download.rs"]
 mod download;
 use super::*;
@@ -95,6 +97,10 @@ fn platform_installers(os: &str, arch: &str, package: Option<&str>, version: Bet
 #[derive(serde::Deserialize)]
 struct GitHubRelease {
     tag_name: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
     draft: bool,
     prerelease: bool,
     assets: Vec<GitHubAsset>,
@@ -119,6 +125,14 @@ pub(super) struct Installer {
     name: String,
     size: u64,
     digest: Option<String>,
+    /// What the release is called, and what it says.
+    title: String,
+    notes: String,
+}
+impl Installer {
+    fn label(&self) -> String {
+        format!("{} • {:.0} MB", self.tag, self.size as f64 / 1_048_576.)
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -148,10 +162,12 @@ fn compare_releases(
             let asset = names.iter().find_map(|name| ready(name))?;
             Some(Installer {
                 version,
-                tag: row.tag_name,
                 name: asset.name.clone(),
                 size: asset.size,
                 digest: asset.digest.clone(),
+                title: row.name.unwrap_or_else(|| row.tag_name.clone()),
+                notes: row.body.unwrap_or_default(),
+                tag: row.tag_name,
             })
         })
         .max_by_key(|installer| installer.version);
@@ -238,6 +254,7 @@ pub(super) enum Update {
     Downloading {
         percent: u64,
         task: tokio::task::AbortHandle,
+        installer: Installer,
     },
     Saved(std::path::PathBuf),
 }
@@ -245,7 +262,7 @@ pub(super) enum Update {
 impl Update {
     fn active(&mut self, id: tokio::task::Id) -> Option<&mut u64> {
         match self {
-            Self::Downloading { percent, task } if task.id() == id => Some(percent),
+            Self::Downloading { percent, task, .. } if task.id() == id => Some(percent),
             _ => None,
         }
     }
@@ -259,9 +276,10 @@ impl Drop for Update {
     }
 }
 
-fn start_download(v: &mut Player, cx: &mut Context<Player>) {
+/// `install` runs it at the end, as the bar does. About leaves that to the user.
+fn start_download(v: &mut Player, install: bool, cx: &mut Context<Player>) {
     let a = v.app();
-    if a.loading {
+    if a.loading && !install {
         return;
     }
     let Update::Available(installer) = &a.native_settings.update else {
@@ -274,7 +292,9 @@ fn start_download(v: &mut Player, cx: &mut Context<Player>) {
     a.native_settings.update = Update::Downloading {
         percent: 0,
         task: work.abort_handle(),
+        installer: installer.clone(),
     };
+    a.native_settings.banner.error = None;
     a.notice = None;
     cx.notify();
     cx.spawn(async move |this, cx| {
@@ -296,20 +316,29 @@ fn start_download(v: &mut Player, cx: &mut Context<Player>) {
             if a.native_settings.update.active(id).is_none() {
                 return;
             }
-            a.native_settings.update = match result {
+            match result {
                 Ok(Ok(path)) => {
-                    a.notice = Some("Update downloaded to your Downloads folder.".into());
-                    Update::Saved(path)
+                    let failed = install.then(|| banner::install(&path, cx).err()).flatten();
+                    a.native_settings.update = Update::Saved(path);
+                    a.native_settings.banner.error = failed;
+                    if !install {
+                        a.notice = Some("Update downloaded to your Downloads folder.".into());
+                    }
                 }
                 other => {
-                    a.notice = Some(match other {
+                    let why: String = match other {
                         Ok(Err(message)) => message,
                         Err(err) if err.is_cancelled() => "Update download cancelled.".into(),
                         _ => "Update download interrupted. Try again.".into(),
-                    });
-                    Update::Available(installer)
+                    };
+                    a.native_settings.update = Update::Available(installer);
+                    if install {
+                        a.native_settings.banner.error = Some(why);
+                    } else {
+                        a.notice = Some(why);
+                    }
                 }
-            };
+            }
             cx.notify();
         });
     })
@@ -330,6 +359,7 @@ pub(super) fn rows(a: &Desktop, cx: &Context<Player>) -> Option<Div> {
             a.notice = match status {
                 Status::Available(installer) => {
                     a.native_settings.update = Update::Available(installer);
+                    a.native_settings.banner.open();
                     None
                 }
                 Status::Current(version) => Some(format!(
@@ -368,7 +398,7 @@ pub(super) fn rows(a: &Desktop, cx: &Context<Player>) -> Option<Div> {
                     "gpui-release-download",
                     format!("Download Nuvio-rs {}", installer.version),
                     format!("{} · {:.1} MB", installer.name, installer.size as f64 / 1e6),
-                    start_download,
+                    |v, cx| start_download(v, false, cx),
                 )
                 .enabled(!a.loading),
             );
@@ -491,6 +521,8 @@ mod tests {
                 name: format!("nuvio-rs_{latest}_amd64.deb"),
                 size: 5,
                 digest: None,
+                title: format!("v{latest}"),
+                notes: String::new(),
             })
         );
         assert_eq!(
@@ -647,6 +679,8 @@ mod tests {
                         name: "Nuvio-rs-1.4.0-beta.2-universal.dmg".into(),
                         size: 10,
                         digest: None,
+                        title: "v1.4.0-beta.2".into(),
+                        notes: String::new(),
                     })
                 );
                 assert!(

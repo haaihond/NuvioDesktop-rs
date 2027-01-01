@@ -2924,3 +2924,11 @@ parental_severity_mild
 parental_severity_moderate
 parental_severity_severe
 parental_violence
+action_install
+action_update
+updates_downloaded_file_missing
+updates_downloading_progress
+updates_message_ready
+updates_preparing_download
+updates_release_notes
+updates_title_available
