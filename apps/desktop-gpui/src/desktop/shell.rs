@@ -69,25 +69,15 @@ const ITEM: f32 = 56.;
 const GLIDE: Duration = Duration::from_millis(200);
 const LABEL_FADE: Duration = Duration::from_millis(160);
 
-const PROFILE_TOP: f32 = 18.;
-
-// Lay the controls out in order if the window buttons leave too little room for
-// centred tabs, or the open switcher would push the last tab out of the window.
-fn stack_navigation(height: f32, inset: f32, stack: Option<f32>) -> bool {
-    let tabs = ITEM * TABS.len() as f32;
-    let profile_bottom = PROFILE_TOP + inset + ITEM;
-    inset > 0.
-        && (height < tabs + 2. * profile_bottom
-            || stack.is_some_and(|list| height < profile_bottom + 6. + list + 12. + tabs))
+fn profile_top() -> f32 {
+    18. + crate::title_bar::inset()
 }
 
 /// How far the open list of profiles pushes the centred tabs down.
 fn tabs_shift(height: f32, stack: Option<f32>) -> f32 {
     let tabs = ITEM * TABS.len() as f32;
     let centred = ((height - tabs) / 2.).max(0.);
-    let top = stack.map_or(0., |stack| {
-        PROFILE_TOP + crate::title_bar::inset() + ITEM + 6. + stack + 12.
-    });
+    let top = stack.map_or(0., |stack| profile_top() + ITEM + 6. + stack + 12.);
     (top - centred).max(0.).min((height - tabs - centred).max(0.))
 }
 
@@ -129,12 +119,9 @@ pub(super) fn sidebar(
         motion::standard,
         cx,
     );
-    let inset = crate::title_bar::inset();
-    let profile_top = PROFILE_TOP + inset;
-    let list_height = stack.then(|| a.switcher.stack_height());
     let (shift, shifting) = motion::glide(
         &a.nav.tabs,
-        tabs_shift(height, list_height),
+        tabs_shift(height, stack.then(|| a.switcher.stack_height())),
         GLIDE,
         motion::standard,
         cx,
@@ -190,6 +177,10 @@ pub(super) fn sidebar(
     let account = matches!(&a.host, Some(Host::Cloud(..))) || !a.switcher.profiles.is_empty();
     let profile = div()
         .id("sidebar-profile")
+        .absolute()
+        .top(px(profile_top()))
+        .left_0()
+        .right_0()
         .h(px(ITEM))
         .py(px(4.))
         .px(px(6.))
@@ -218,7 +209,15 @@ pub(super) fn sidebar(
                     cx.notify();
                 }))
         });
-    let mut rows = div().id("shell-nav-tabs").role(Role::TabList).flex().flex_col();
+    let mut rows = div()
+        .id("shell-nav-tabs")
+        .role(Role::TabList)
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px((height - ITEM * TABS.len() as f32) / 2. + shift))
+        .flex()
+        .flex_col();
     for (i, (tab, asset)) in TABS.into_iter().enumerate() {
         let active = selected == tab;
         let ink = if active { 0xf5f7f8 } else { 0x969ca3 };
@@ -262,7 +261,7 @@ pub(super) fn sidebar(
             move |v, cx| v.tab_click(tab, cx),
         ))
     }
-    let bar = div()
+    div()
         .id("side-navigation")
         .absolute()
         .top_0()
@@ -276,33 +275,14 @@ pub(super) fn sidebar(
             v.app().nav_hovered = *hovered;
             cx.notify()
         }))
-        .children(motion::next_frame(widening || shading || shifting));
-    if stack_navigation(height, inset, list_height) {
-        return bar
-            .flex()
-            .flex_col()
-            .pt(px(profile_top))
-            .overflow_y_scroll()
-            .child(profile.flex_none())
-            .when(stack, |bar| {
-                bar.child(
-                    profile_switcher::stack(a, cx)
-                        .flex_none()
-                        .self_center()
-                        .mt(px(6.))
-                        .mb(px(12.)),
-                )
-            })
-            .child(rows.flex_none());
-    }
-    let top = (height - ITEM * TABS.len() as f32) / 2. + shift;
-    bar.child(rows.absolute().left_0().right_0().top(px(top)))
-        .child(profile.absolute().top(px(profile_top)).left_0().right_0())
+        .children(motion::next_frame(widening || shading || shifting))
+        .child(rows)
+        .child(profile)
         .when(stack, |bar| {
             bar.child(
                 div()
                     .absolute()
-                    .top(px(profile_top + ITEM + 6.))
+                    .top(px(profile_top() + ITEM + 6.))
                     .left(px((EXPANDED - 156.) / 2.))
                     .child(profile_switcher::stack(a, cx)),
             )
@@ -397,16 +377,6 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn window_buttons_do_not_push_the_profile_over_home() {
-        assert!(stack_navigation(380., 28., None));
-        assert!(stack_navigation(260., 28., None));
-        assert!(!stack_navigation(428., 28., None));
-        assert!(!stack_navigation(380., 0., None));
-        assert!(stack_navigation(480., 28., Some(140.)));
-        assert!(!stack_navigation(700., 28., Some(140.)));
-    }
-
     #[test]
     fn an_open_profile_list_pushes_the_tabs_only_as_far_as_they_fit() {
         assert_eq!(tabs_shift(900., None), 0.);
