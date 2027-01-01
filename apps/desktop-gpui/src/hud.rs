@@ -956,6 +956,11 @@ impl Player {
                 )
             });
         }
+        if e.pressed_button.is_none() && trembles(&mut self.pointer_rest, e.position) {
+            // The pointer itself came back with the move.
+            cx.notify();
+            return;
+        }
         self.interact(cx);
     }
 
@@ -1338,6 +1343,17 @@ impl Player {
     }
 }
 
+/// A mouse at rest can still report moves of a pixel, which would keep the controls up for good. The distance
+/// is from where the pointer last came to rest, so that a slow move still counts.
+fn trembles(rest: &mut Option<gpui::Point<gpui::Pixels>>, now: gpui::Point<gpui::Pixels>) -> bool {
+    let near = |a: gpui::Pixels, b: gpui::Pixels| f32::from(a - b).abs() < 3.;
+    if rest.is_some_and(|rest| near(rest.x, now.x) && near(rest.y, now.y)) {
+        return true;
+    }
+    *rest = Some(now);
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1429,4 +1445,21 @@ fn real_desktop_idle_player_wordmark() {
         top.into_iter()
             .any(|(x, _, p)| x > 410 && p.0[..3].iter().all(|v| *v > 230))
     );
+}
+
+#[cfg(test)]
+mod tremble_tests {
+    use super::trembles;
+    use gpui::{point, px};
+
+    #[test]
+    fn a_slow_move_counts_and_a_trembling_mouse_does_not() {
+        let mut rest = None;
+        assert!(!trembles(&mut rest, point(px(600.), px(320.))));
+        for i in 0..10 {
+            assert!(trembles(&mut rest, point(px(600. + (i % 2) as f32), px(320.))));
+        }
+        let moves = (1..=9).filter(|i| !trembles(&mut rest, point(px(600. + *i as f32), px(320.))));
+        assert_eq!(moves.count(), 3);
+    }
 }

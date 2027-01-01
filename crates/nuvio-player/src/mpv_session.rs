@@ -99,7 +99,8 @@ pub fn build_mpv_options(cfg: &PlayerInitConfig, profile: &MpvOptionsProfile) ->
         DecoderPriority::Auto | DecoderPriority::Software => "yes",
     };
     options.push(("vd-lavc-software-fallback", software_fallback.into()));
-    options.push(("vd-lavc-threads", "4".into()));
+    // As many as the processor has.
+    options.push(("vd-lavc-threads", "0".into()));
     options.push(("tone-mapping", "bt.2390".into()));
     options.push(("dither-depth", "auto".into()));
     if fast_profile {
@@ -1513,6 +1514,7 @@ mod tests {
         assert_eq!(option(&options, "target-colorspace-hint"), Some("yes"));
         assert_eq!(option(&options, "hwdec"), Some("auto"));
         assert_eq!(option(&options, "vd-lavc-software-fallback"), Some("yes"));
+        assert_eq!(option(&options, "vd-lavc-threads"), Some("0"));
         assert_eq!(option(&options, "demuxer-max-bytes"), Some("150MiB"));
         assert_eq!(option(&options, "demuxer-max-back-bytes"), Some("50MiB"));
         assert_eq!(option(&options, "cache-secs"), None);

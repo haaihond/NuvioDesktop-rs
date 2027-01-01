@@ -63,6 +63,9 @@ Select a profile to queue it, or select it again to cancel. Nuvio checks that th
 | F / F11 | Toggle fullscreen (also Control+Command+F on macOS) |
 | P | Move video to a floating window or return it to the main window |
 | Escape | Dismiss the current panel or mode, close playback, then exit |
+| Command+Q | Quit (macOS) |
+| Command+H / Option+Command+H | Hide Nuvio-rs or the other apps (macOS) |
+| Command+M | Minimize the window in front (macOS) |
 
 Drag the timeline to seek. The bottom controls switch between Fit and Fill and open the speed, audio and subtitle menus. Click the clock to switch between elapsed and remaining time. The volume slider runs from 0% to 200% with normal volume at the midpoint. The lock in picture-in-picture hides the controls until you click the unlock badge or press Escape.
 

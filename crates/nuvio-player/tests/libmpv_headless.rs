@@ -478,3 +478,90 @@ fn headless_session_loads_plays_and_tears_down() {
     assert_eq!(session.wait_event(0.0), None);
     assert_eq!(session.snapshot(), nuvio_core::PlayerPlaybackSnapshot::default());
 }
+
+/// The audio samples are read with the stream's own headers, commas included.
+#[test]
+fn audio_spots_send_the_headers_of_the_stream() {
+    use nuvio_player::audiosync::spot::{AudioSyncSpotReader, AudioSyncSpotRequest, AudioSyncSpotSink};
+    struct Sink(std::sync::atomic::AtomicUsize);
+    impl AudioSyncSpotSink for Sink {
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+        fn on_pcm(&self, _: &[f32], count: usize, _: i32, _: i64) {
+            self.0.fetch_add(count, Ordering::SeqCst);
+        }
+        fn on_spot_end(&self) {}
+    }
+    if load_api().is_none() {
+        eprintln!("skipped: libmpv is not available");
+        return;
+    }
+    let wav = Arc::new(silence(20));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/audio.wav", listener.local_addr().unwrap());
+    let refused = Arc::new(AtomicBool::new(false));
+    let seen = refused.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (wav, seen) = (wav.clone(), seen.clone());
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream);
+                let (mut head, mut line) = (Vec::new(), String::new());
+                while reader.read_line(&mut line).unwrap_or(0) > 2 {
+                    head.push(std::mem::take(&mut line).trim_end().to_owned());
+                }
+                let wanted = ["Authorization: Bearer a,b\\c", "X-Second: two"];
+                let mut stream = reader.into_inner();
+                if wanted
+                    .iter()
+                    .any(|wanted| !head.iter().any(|line| line == wanted))
+                {
+                    seen.store(true, Ordering::SeqCst);
+                    let _ = stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+                    return;
+                }
+                let range = head.iter().find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("range: bytes=")
+                        .map(str::to_owned)
+                });
+                let from = range
+                    .and_then(|range| range.split('-').next()?.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let from = from.min(wav.len() - 1);
+                let answer = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/wav\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nContent-Range: bytes {from}-{}/{}\r\nConnection: close\r\n\r\n",
+                    wav.len() - from,
+                    wav.len() - 1,
+                    wav.len()
+                );
+                let _ = stream.write_all(answer.as_bytes());
+                let _ = stream.write_all(&wav[from..]);
+            });
+        }
+    });
+    let folder = std::env::temp_dir().join(format!("nuvio-spots-{}", std::process::id()));
+    let request = AudioSyncSpotRequest {
+        url,
+        headers: vec![
+            ("Authorization".into(), "Bearer a,b\\c".into()),
+            ("X-Second".into(), "two".into()),
+        ],
+        spots_ms: vec![2_000, 10_000],
+        spot_ms: 2_000,
+        target_bytes: 10_000_000,
+        max_bytes: 10_000_000,
+        min_spot_ms: 500,
+        audio_language: None,
+    };
+    let sink = Sink(Default::default());
+    let result = nuvio_player::audiosync::spot_reader::LibmpvSpotReader::new(&folder).read(&request, &sink);
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(
+        !refused.load(Ordering::SeqCst),
+        "a request came without the headers"
+    );
+    assert_eq!((result.sampled, result.failure), (2, None));
+    assert!(sink.0.load(Ordering::SeqCst) > 30_000);
+}

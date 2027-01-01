@@ -16,6 +16,8 @@ mod keep_awake;
 mod launch;
 mod locale;
 mod locale_format;
+#[cfg(any(target_os = "macos", test))]
+mod mac_menu;
 mod main_window_state;
 #[cfg(target_os = "linux")]
 mod menu_entry;
@@ -95,6 +97,7 @@ fn main() -> std::process::ExitCode {
 
     let failed = std::sync::Arc::new(StartupStatus::default());
     let opening_failed = failed.clone();
+    ui_scale::load();
     let app = ui_scale::application().with_assets(assets::Assets);
     app.on_open_urls(move |urls| {
         if let Some(link) = urls.iter().rev().take(32).find_map(|u| launch::app_link(u)) {
@@ -247,6 +250,8 @@ where
 {
     assets::load_fonts(cx);
     locale::initialize(cx);
+    #[cfg(target_os = "macos")]
+    mac_menu::start(cx);
     let saved = state_file
         .filter(|_| matches!(launch, launch::Launch::App(_)))
         .map(|path| main_window_state::WindowStore::for_app(path, cx));
@@ -384,6 +389,8 @@ struct Player {
     pip_frame: Option<floating::Frame>,
     /// Where the button went down on the floating picture, until it moves the window.
     pip_press: Option<gpui::Point<gpui::Pixels>>,
+    /// Where the pointer last came to rest.
+    pointer_rest: Option<gpui::Point<gpui::Pixels>>,
     fullscreen_before_player: Option<bool>,
     picker_open: bool,
     control_notice: Option<(&'static str, Instant)>,
@@ -531,6 +538,7 @@ impl Player {
             pip_request: 0,
             pip_frame: None,
             pip_press: None,
+            pointer_rest: None,
             fullscreen_before_player: None,
             picker_open: false,
             landing_notice: None,

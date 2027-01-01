@@ -257,6 +257,7 @@ const ENTRIES: &[(Place, &str, &str, &str)] = &[
     (Account, "settings_account_sign_out", "", "compose_settings_page_account"),
     (Appearance, "settings_appearance_section_theme", "", "settings_appearance_section_theme"),
     (Appearance, "settings_appearance_amoled_black", "settings_appearance_amoled_description", "settings_appearance_section_display"),
+    (Appearance, "settings_appearance_interface_size", "settings_appearance_interface_size_description", "settings_appearance_section_display"),
     (Layout, "settings_appearance_nav_bar_style", "", "settings_appearance_nav_bar_style"),
     (Appearance, "settings_appearance_app_language", "", "settings_appearance_section_display"),
     (Advanced, "settings_advanced_remember_last_profile", "settings_advanced_remember_last_profile_description", "settings_advanced_section_startup"),

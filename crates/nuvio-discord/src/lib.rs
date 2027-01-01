@@ -5,6 +5,9 @@
 //! payload) and the manager keeps one `SET_ACTIVITY` connection in step with the app presence.
 //! No network access is involved.
 
+mod image;
+pub use image::to_discord_activity_image;
+
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -253,16 +256,6 @@ pub fn to_discord_activity_text(input: Option<&str>, max_length: usize) -> Optio
         clamped.push(' ');
     }
     Some(clamped)
-}
-
-/// `String?.toDiscordActivityImage`: an http(s) URL of at most 300 characters.
-pub fn to_discord_activity_image(input: Option<&str>) -> Option<String> {
-    let url = input?.trim();
-    if url.is_empty() || url.encode_utf16().count() > MAX_ACTIVITY_IMAGE_LENGTH {
-        return None;
-    }
-    let lower = url.to_ascii_lowercase();
-    (lower.starts_with("https://") || lower.starts_with("http://")).then(|| url.to_string())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

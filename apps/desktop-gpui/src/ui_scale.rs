@@ -34,6 +34,48 @@ thread_local! {
     static APP_SHOWN: Cell<bool> = const { Cell::new(false) };
     /// What the main window last reported.
     static MAIN_SCALE: Cell<f32> = const { Cell::new(1.) };
+    /// The size chosen in the settings, in percent, and the one the window was last laid out at.
+    static CHOSEN: Cell<u16> = const { Cell::new(100) };
+    static APPLIED: Cell<u16> = const { Cell::new(100) };
+}
+
+/// The sizes offered in Settings → Appearance, on top of the one that follows the window.
+pub(crate) const SIZES: [u16; 7] = [60, 70, 80, 90, 100, 110, 125];
+const KEY: &str = "interface_size";
+
+/// It belongs to the screen, so it stays on this computer and is not synced with the profile.
+fn file() -> Option<PathBuf> {
+    let root = crate::services::app_data_root().ok()?;
+    Some(root.join("nuvio_gpui_interface_size.properties"))
+}
+fn read(file: &Path) -> u16 {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let mut lines = text.lines().filter_map(|line| line.split_once('='));
+    lines
+        .find(|(key, _)| key.trim() == KEY)
+        .and_then(|(_, value)| value.trim().parse().ok())
+        .filter(|size| SIZES.contains(size))
+        .unwrap_or(100)
+}
+fn write(file: &Path, size: u16) -> std::result::Result<(), nuvio_storage::StorageError> {
+    nuvio_storage::settings_file::write_atomically(file, format!("{KEY}={size}\n").as_bytes())
+}
+
+/// Before the window opens, so that it is never shown at another size first.
+pub(crate) fn load() {
+    CHOSEN.set(file().map_or(100, |file| read(&file)));
+}
+pub(crate) fn chosen() -> u16 {
+    CHOSEN.get()
+}
+/// Apply the choice for this session and report whether it will survive a restart.
+#[must_use]
+pub(crate) fn choose(size: u16) -> bool {
+    choose_at(file().as_deref(), size)
+}
+fn choose_at(path: Option<&Path>, size: u16) -> bool {
+    CHOSEN.set(size);
+    path.is_some_and(|file| write(file, size).is_ok())
 }
 
 /// The app with this platform's own windows, scaled as above.
@@ -43,14 +85,17 @@ pub(crate) fn application() -> gpui::Application {
 
 /// Applies the scale to the main window while it shows the app, and drops it for the player.
 pub(crate) fn follow(window: &mut Window, app_shown: bool, cx: &mut App) {
-    if APP_SHOWN.replace(app_shown) != app_shown {
+    let size = CHOSEN.get();
+    let resized = APPLIED.replace(size) != size;
+    if APP_SHOWN.replace(app_shown) != app_shown || resized {
         window.bounds_changed(cx);
     }
 }
 
 fn for_window(content: Size<Pixels>, app_shown: bool) -> f32 {
     if app_shown {
-        desktop_ui_scale_for_window(content.width.into(), content.height.into()) as f32
+        let automatic = desktop_ui_scale_for_window(content.width.into(), content.height.into()) as f32;
+        automatic * f32::from(CHOSEN.get()) / 100.
     } else {
         1.
     }
@@ -469,6 +514,51 @@ mod tests {
         assert_eq!(for_window(size(px(1100.), px(700.)), true), 1.);
         assert!((for_window(size(px(1408.), px(1000.)), true) - 1.1).abs() < 1e-4);
         assert_eq!(for_window(large, false), 1.);
+    }
+
+    #[test]
+    fn a_chosen_size_changes_the_app_but_not_the_player() {
+        let large = size(px(1920.), px(1080.));
+        CHOSEN.set(80);
+        assert!((for_window(large, true) - 0.944).abs() < 1e-4);
+        assert_eq!(for_window(large, false), 1.);
+        CHOSEN.set(100);
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_session_size_and_the_last_saved_preference() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("size.properties");
+        assert!(choose_at(Some(&file), 80));
+        assert!(!choose_at(None, 90));
+        assert_eq!(chosen(), 90);
+        // A directory in place of the temporary file forces the write to fail.
+        std::fs::create_dir(file.with_extension("properties.tmp")).unwrap();
+        assert!(!choose_at(Some(&file), 125));
+        assert_eq!(chosen(), 125);
+        assert_eq!(read(&file), 80);
+        CHOSEN.set(100);
+    }
+
+    #[test]
+    fn a_chosen_size_is_kept_and_a_damaged_one_ignored() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings/size.properties");
+        assert_eq!(read(&file), 100);
+        for size in SIZES {
+            write(&file, size).unwrap();
+            assert_eq!(read(&file), size);
+        }
+        for damaged in [
+            "interface_size=0",
+            "interface_size=-80",
+            "interface_size=9999",
+            "80",
+            "",
+        ] {
+            std::fs::write(&file, damaged).unwrap();
+            assert_eq!(read(&file), 100, "{damaged}");
+        }
     }
 
     #[test]

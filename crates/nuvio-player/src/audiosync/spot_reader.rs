@@ -95,7 +95,8 @@ impl LibmpvSpotReader {
         let mut options: Vec<(&str, String)> = vec![
             ("config", "no".into()),
             ("terminal", "no".into()),
-            ("idle", "no".into()),
+            // It waits for the file while the headers are set, and ends after it.
+            ("idle", "once".into()),
             ("vid", "no".into()),
             ("sid", "no".into()),
             ("ytdl", "no".into()),
@@ -122,13 +123,18 @@ impl LibmpvSpotReader {
         {
             options.push(("alang", language.to_string()));
         }
+        let mut fields = Vec::new();
         for (name, value) in &request.headers {
+            let (name, value) = (name.trim(), value.trim());
+            if !is_header(name, value) {
+                continue;
+            }
             if name.eq_ignore_ascii_case("User-Agent") {
-                options.push(("user-agent", value.clone()));
+                options.push(("user-agent", value.to_owned()));
             } else if name.eq_ignore_ascii_case("Referer") {
-                options.push(("referrer", value.clone()));
+                options.push(("referrer", value.to_owned()));
             } else {
-                options.push(("http-header-fields-append", format!("{name}: {value}")));
+                fields.push(format!("{name}: {value}"));
             }
         }
         for (name, value) in options {
@@ -140,7 +146,17 @@ impl LibmpvSpotReader {
                 failure: Some("audio decoder unavailable".to_string()),
             };
         }
-        let _ = handle.command(&["loadfile", &request.url]);
+        // No option can be appended to before mpv runs. This takes each line as it is, commas included.
+        let prepared = fields.iter().all(|field| {
+            let added = handle.command(&["change-list", "http-header-fields", "append", field]);
+            added.is_ok()
+        });
+        if !prepared || handle.command(&["loadfile", &request.url]).is_err() {
+            return Spot {
+                decoded_ms: 0,
+                failure: Some("audio decoder unavailable".to_string()),
+            };
+        }
         let mut length_ms = request.spot_ms;
         let mut started = false;
         loop {
@@ -316,6 +332,15 @@ impl AudioSyncSpotReader for LibmpvSpotReader {
     }
 }
 
+/// A name of RFC 9110's characters, and a value on one line.
+fn is_header(name: &str, value: &str) -> bool {
+    let token = |c: char| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
+    !name.is_empty()
+        && name.chars().all(token)
+        && !value.is_empty()
+        && !value.chars().any(|c| (c < ' ' && c != '\t') || c == '\u{7f}')
+}
+
 fn file_len(path: &Path) -> u64 {
     std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
 }
@@ -330,7 +355,15 @@ fn seconds(ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::seconds;
+    use super::{is_header, seconds};
+
+    #[test]
+    fn a_header_has_one_line() {
+        assert!(is_header("X-Token", "a, b\\c"));
+        for (name, value) in [("", "a"), ("X Token", "a"), ("X", ""), ("X", "a\r\nY: b")] {
+            assert!(!is_header(name, value));
+        }
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
