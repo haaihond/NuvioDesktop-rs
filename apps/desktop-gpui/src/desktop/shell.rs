@@ -66,11 +66,12 @@ pub(super) struct Nav {
 const COLLAPSED: f32 = 68.;
 const EXPANDED: f32 = 192.;
 const ITEM: f32 = 56.;
+const PROFILE_TOP: f32 = 18.;
 const GLIDE: Duration = Duration::from_millis(200);
 const LABEL_FADE: Duration = Duration::from_millis(160);
 
 fn profile_top() -> f32 {
-    18. + crate::title_bar::inset()
+    PROFILE_TOP + crate::title_bar::inset()
 }
 
 /// How far the open list of profiles pushes the centred tabs down.

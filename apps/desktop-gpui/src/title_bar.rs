@@ -100,8 +100,9 @@ mod macos {
             return content.into_any_element();
         }
         let strip = canvas(
-            // A poster scrolled under the strip must not react to hover or secondary clicks.
-            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::BlockMouse),
+            // A poster scrolled under the strip must not react to hover or secondary clicks. The page
+            // still scrolls there.
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::BlockMouseExceptScroll),
             |_, hitbox, window, _| {
                 window.set_cursor_style(CursorStyle::Arrow, &hitbox);
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
