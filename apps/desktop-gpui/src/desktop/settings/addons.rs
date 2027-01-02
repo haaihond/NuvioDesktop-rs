@@ -31,6 +31,7 @@ pub(in crate::desktop) struct Ui {
     refreshing: HashSet<String>,
     errors: HashMap<String, String>,
     usenet: Option<Usenet>,
+    rows: crate::desktop::near::Rows,
 }
 #[cfg(all(test, feature = "offscreen-fixtures", target_os = "linux"))]
 impl Ui {
@@ -508,7 +509,50 @@ fn moved(addons: &[String], usenet: Option<&Option<Vec<String>>>, moving: &str, 
     (from != to).then_some((addons, above))
 }
 
-pub(in crate::desktop) fn screen(a: &Desktop, cx: &Context<Player>) -> Div {
+/// Derives a cache key so height-affecting addon state invalidates only the affected row.
+fn addon_row_key(
+    key: &str,
+    addon: Option<&ManagedAddon>,
+    usenet: Option<&Usenet>,
+    ui: &Ui,
+    compact: bool,
+) -> Option<crate::desktop::near::RowKey> {
+    match (addon, usenet) {
+        (Some(addon), _) => {
+            let refreshing = ui.refreshing.contains(key) || addon.is_refreshing;
+            let error = ui.errors.get(key).or(addon.error_message.as_ref());
+            let manifest = addon.manifest.as_ref().map(|m| {
+                (
+                    &m.id,
+                    &m.version,
+                    &m.name,
+                    &m.description,
+                    m.types.len(),
+                    m.resources.len(),
+                    m.catalogs.len(),
+                    m.id_prefixes.len(),
+                    m.behavior_hints.configurable,
+                    m.behavior_hints.p2p,
+                )
+            });
+            Some(crate::desktop::near::row_key(
+                key,
+                &(
+                    compact,
+                    refreshing,
+                    error.map(String::as_str),
+                    addon.enabled,
+                    &addon.user_set_name,
+                    manifest,
+                ),
+            ))
+        }
+        (None, Some(usenet)) => Some(crate::desktop::near::row_key(USENET, &(compact, usenet.enabled))),
+        (None, None) => None,
+    }
+}
+
+pub(in crate::desktop) fn screen(a: &Desktop, scroll: &gpui::ScrollHandle, cx: &Context<Player>) -> Div {
     let ui = &a.native_settings.addons;
     let compact = is_dragged(cx);
     let part = |key: &str| label(say(cx, key)).px(px(0.));
@@ -527,19 +571,36 @@ pub(in crate::desktop) fn screen(a: &Desktop, cx: &Context<Player>) -> Div {
                     .child(say(cx, "addons_empty_subtitle")),
             )
     });
+    let look = (
+        f32::from(scroll.bounds().size.width).round() as i32,
+        compact,
+        false,
+    );
+    let mut walk = ui.rows.walk(scroll, a.spatial.page_ahead(), look, 12.);
     let row = |key: String| {
         let addon = a.addons.iter().find(|one| one.manifest_url == key);
-        let card = match (addon, &ui.usenet) {
-            (Some(addon), _) => addon_card(addon, compact, a, cx),
-            (None, Some(usenet)) => usenet_card(usenet, compact, a, cx),
-            (None, None) => return None,
-        };
-        let card = card.id(ElementId::Name(format!("addon-row-{key}").into()));
-        let card = landing(card, LIST, key.clone(), a, cx, move |moving, v, cx| {
-            v.move_addon_row(moving, &key, cx)
-        });
-        // Each addon is 18 apart from the one before it, and the parts over them 12.
-        Some(div().mt(px(6.)).child(card))
+        let row_key = addon_row_key(&key, addon, ui.usenet.as_ref(), ui, compact)?;
+        walk.row(row_key, || {
+            let card = match (addon, &ui.usenet) {
+                (Some(addon), _) => addon_card(addon, compact, a, cx),
+                (None, Some(usenet)) => usenet_card(usenet, compact, a, cx),
+                (None, None) => return None,
+            };
+            let card = card.id(ElementId::Name(format!("addon-row-{key}").into()));
+            let card = landing(card, LIST, key.clone(), a, cx, move |moving, v, cx| {
+                v.move_addon_row(moving, &key, cx)
+            });
+            // Each addon is 18 apart from the one before it, and the parts over them 12.
+            Some(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .pt(px(6.))
+                    .child(card),
+            )
+        })
     };
     col()
         .gap(px(12.))
@@ -1019,5 +1080,21 @@ mod tests {
         assert_eq!(addons, "bca");
         let place = order::index(&list(&addons), above.as_deref());
         assert_eq!(place, 1);
+    }
+
+    #[test]
+    fn addon_row_key_tracks_compact_and_error_state() {
+        let mut addon = ManagedAddon::pending("https://example.com/manifest.json", true);
+        let ui = Ui::default();
+        let base = addon_row_key(&addon.manifest_url, Some(&addon), None, &ui, false).unwrap();
+        assert_ne!(
+            base,
+            addon_row_key(&addon.manifest_url, Some(&addon), None, &ui, true).unwrap()
+        );
+        addon.error_message = Some("failed".into());
+        assert_ne!(
+            base,
+            addon_row_key(&addon.manifest_url, Some(&addon), None, &ui, false).unwrap()
+        );
     }
 }

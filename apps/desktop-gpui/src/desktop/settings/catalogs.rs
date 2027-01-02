@@ -591,6 +591,31 @@ pub(super) fn counted(app: &Desktop, cx: &gpui::Context<Player>) -> Option<Div> 
     ))
 }
 
+/// Derives a height-cache key so expanded or re-divided rows re-measure cleanly.
+fn catalog_row_key(
+    divided: bool,
+    expanded: bool,
+    draft_title: Option<&str>,
+    entry: &Row,
+) -> crate::desktop::near::RowKey {
+    crate::desktop::near::row_key(
+        &("catalog-row", &entry.definition.key),
+        &(
+            divided,
+            expanded,
+            draft_title,
+            entry.enabled,
+            entry.hero,
+            entry.definition.pinned,
+            &entry.custom_title,
+            &entry.definition.name,
+            &entry.definition.media_type,
+            entry.definition.collection_folders,
+            &entry.definition.addon_name,
+        ),
+    )
+}
+
 /// The catalogs and collections in their order.
 pub(super) fn listed(p: Div, app: &Desktop, cx: &gpui::Context<Player>) -> Div {
     let Some(snapshot) = shown(app) else { return p };
@@ -662,21 +687,54 @@ pub(super) fn listed(p: Div, app: &Desktop, cx: &gpui::Context<Player>) -> Div {
         .catalog_drag
         .as_ref()
         .is_some_and(|d| d.compact && snapshot.matches_revision(&d.revision));
+    let scroll = &app.native_settings.catalog_scroll;
+    let look = (
+        f32::from(scroll.bounds().size.width).round() as i32,
+        compact,
+        false,
+    );
+    let mut walk = app
+        .native_settings
+        .catalog_rows
+        .walk(scroll, app.spatial.page_ahead(), look, 0.);
+    let mut idx = 0usize;
     let mut i = 0;
     while i < rows.len() {
-        if i > 0 {
-            list = list.child(super::controls::divider());
-        }
+        let divided = idx > 0;
+        let wrap = |content: Stateful<Div>| {
+            Some(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .when(divided, |s| s.child(super::controls::divider()))
+                    .child(content),
+            )
+        };
         if compact && let Some(owner) = rows[i].definition.addon_group {
             let end = (i + 1..rows.len())
                 .find(|&j| rows[j].definition.addon_group != Some(owner))
                 .unwrap_or(rows.len());
-            list = list.child(compact_block(&rows[i..end], snapshot, app, cx));
+            let slice = &rows[i..end];
+            let first = &slice[0].definition;
+            let key = crate::desktop::near::row_key(
+                &("catalog-block", &first.key),
+                &(divided, slice.len(), &first.addon_name),
+            );
+            list = list.children(walk.row(key, || wrap(compact_block(slice, snapshot, app, cx))));
             i = end;
         } else {
-            list = list.child(catalog_row(&rows[i], snapshot, app, cx));
+            let entry = &rows[i];
+            let row_id = &entry.definition.key;
+            let expanded =
+                !compact && app.native_settings.home_display_editor.as_deref() == Some(row_id.as_str());
+            let draft_title = expanded.then(|| app.fields.home_display_name.trim());
+            let key = catalog_row_key(divided, expanded, draft_title, entry);
+            list = list.children(walk.row(key, || wrap(catalog_row(entry, snapshot, app, cx))));
             i += 1;
         }
+        idx += 1;
     }
     let follow = super::controls::card(vec![follow], app, cx);
     p.child(super::pieces::headed(title, Some(reset)).child(follow))
@@ -690,6 +748,7 @@ pub(in crate::desktop) fn load(view: &mut Player, cx: &mut gpui::Context<Player>
     };
     a.native_settings.catalog_drag = None;
     a.native_settings.catalog_scroll = gpui::ScrollHandle::new();
+    a.native_settings.catalog_rows = Default::default();
     if let Some(state) = a
         .native_settings
         .catalog_writer
@@ -965,5 +1024,42 @@ impl Player {
     // Existing Enter path remains a harmless commit hook, not a required Save action.
     pub(in crate::desktop) fn save_catalog_name(&mut self, cx: &mut gpui::Context<Self>) {
         self.catalog_name_edited(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::catalog_settings::Definition;
+
+    fn sample_row() -> Row {
+        Row {
+            definition: Definition {
+                key: "fixture.addon:movie:top".into(),
+                name: "Top".into(),
+                media_type: Some("movie".into()),
+                addon_name: "Fixture".into(),
+                addon_group: Some(0),
+                collection_folders: None,
+                pinned: false,
+            },
+            custom_title: String::new(),
+            enabled: true,
+            hero: false,
+        }
+    }
+
+    #[test]
+    fn catalog_row_key_invalidates_when_expanded_or_divided_changes() {
+        let mut row = sample_row();
+        let collapsed = catalog_row_key(true, false, None, &row);
+        assert_ne!(collapsed, catalog_row_key(true, true, Some(""), &row));
+        assert_ne!(
+            catalog_row_key(true, true, Some("Short"), &row),
+            catalog_row_key(true, true, Some("Much longer live title"), &row)
+        );
+        assert_ne!(collapsed, catalog_row_key(false, false, None, &row));
+        row.custom_title = "Renamed".into();
+        assert_ne!(collapsed, catalog_row_key(true, false, None, &row));
     }
 }

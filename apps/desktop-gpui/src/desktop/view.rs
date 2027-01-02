@@ -174,7 +174,7 @@ fn addons_standalone(content: Div, a: &Desktop, cx: &Context<Player>) -> Div {
     let scroll = a.panes.handle("addons-standalone");
     let bar = super::scrollbar::vertical(
         "addons-standalone-scrollbar",
-        &scroll,
+        super::scrollbar::Target::Area(scroll.clone(), super::scrollbar::Drawn::OnScreen),
         super::scrollbar::Tone::themed(a),
     );
     let list = div()
@@ -185,6 +185,7 @@ fn addons_standalone(content: Div, a: &Desktop, cx: &Context<Player>) -> Div {
         .pb(px(24.))
         .overflow_y_scroll()
         .track_scroll(&scroll)
+        .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
         .child(content);
     col().size_full().min_h_0().gap_0().child(header).child(
         div()
@@ -411,7 +412,12 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
                 Section::Search => super::catalog::search_view(a, width - rail, window, cx),
                 Section::Library => super::library::saved::render(a, width - rail, page_height, window, cx),
                 Section::Addons => {
-                    let content = super::settings::addons::screen(a, cx);
+                    let scroll = if inline_addons {
+                        a.panes.handle("settings-scroll-addons")
+                    } else {
+                        a.panes.handle("addons-standalone")
+                    };
+                    let content = super::settings::addons::screen(a, &scroll, cx);
                     if inline_addons {
                         content
                     } else {

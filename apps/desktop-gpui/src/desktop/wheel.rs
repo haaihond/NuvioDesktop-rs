@@ -29,7 +29,7 @@ fn line(shows: f32, scale: f32) -> f32 {
     } else if cfg!(target_os = "linux") {
         (shows * scale).sqrt() / scale
     } else {
-        shows / 20.
+        (shows / 12.).max(40.)
     }
 }
 

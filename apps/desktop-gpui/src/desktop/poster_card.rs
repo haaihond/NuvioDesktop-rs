@@ -193,7 +193,7 @@ pub(super) fn depth_over(style: &services::poster::CardDepth, radius: f32) -> An
                 window.paint_quad(gpui::fill(bounds, ground).corner_radii(px(radius)));
             });
             // A border has one color, so the edge is drawn in bands.
-            const BANDS: usize = 12;
+            const BANDS: usize = 4;
             for band in 0..BANDS {
                 let t = (band as f32 + 0.5) / BANDS as f32;
                 let middle = 0.33 + 0.67 * coverage;

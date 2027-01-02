@@ -491,6 +491,14 @@ mod desktop {
     impl Fields {
         fn focus_on(&mut self, _: Field) {}
     }
+    pub(super) mod near;
+    #[derive(Default)]
+    struct Spatial;
+    impl Spatial {
+        pub(super) fn page_ahead(&self) -> Option<f32> {
+            None
+        }
+    }
     #[derive(Default)]
     struct Home {
         complete: bool,
@@ -503,6 +511,7 @@ mod desktop {
         native_settings: settings::Screen,
         fields: Fields,
         home: Home,
+        spatial: Spatial,
         loading: bool,
         notice: Option<String>,
     }
@@ -635,7 +644,8 @@ mod desktop {
                 .text_color(gpui::rgb(0xf5f5f5));
             if matches!(&self.desktop.as_ref().unwrap().page,Page::Setting(s)if s=="Catalogs") {
                 settings::catalogs::drag_scroll_pane(
-                    root.overflow_y_scroll(),
+                    root.overflow_y_scroll()
+                        .on_scroll(cx.listener(|_, _, _, cx| cx.notify())),
                     self.desktop.as_ref().unwrap(),
                     cx,
                 )
@@ -732,6 +742,7 @@ mod desktop {
             pub(super) catalog_writer: Option<catalogs::WriteLane>,
             pub(super) catalog_writer_seen: u64,
             pub(super) catalog_scroll: gpui::ScrollHandle,
+            pub(super) catalog_rows: super::near::Rows,
             pub(super) catalog_drag: Option<catalogs::DragSession>,
             pub(super) home_display_editor: Option<String>,
         }
@@ -926,6 +937,7 @@ mod desktop {
                                 native_settings: Default::default(),
                                 fields: Default::default(),
                                 home: Home { complete: true },
+                                spatial: Spatial,
                                 loading: false,
                                 notice: None,
                             }),

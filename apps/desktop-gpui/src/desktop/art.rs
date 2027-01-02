@@ -29,7 +29,7 @@ const GLASS_EDGE: u32 = 256;
 const GLASS_BLUR: f32 = 6.;
 /// How many pictures are on their way at a time, which is mostly waiting for servers, and how many while
 /// one is asked for that is not on screen yet.
-const PENDING: usize = 24;
+const PENDING: usize = 48;
 const AHEAD: usize = 8;
 /// How far from the window a picture is made ready, in the window's own pixels: about four posters, or
 /// two rows (`prefetchDesktopPosterItems`: six posters and two rows).
@@ -369,14 +369,22 @@ impl Artwork {
             still = entry.image.clone();
         }
         let first = need == Need::First || key.1 == WIDE_EDGE;
+        let cached = need == Need::Drawn && cache.has(&key.0);
         let most = match need {
             Need::Ahead if !first => AHEAD,
-            _ if first => usize::MAX,
+            _ if first || cached => usize::MAX,
             _ => PENDING,
         };
-        if state.pending.len() >= most || !state.pending.insert(key.clone()) {
+        if state.pending.contains(&key) {
             return still;
         }
+        if state.pending.len() >= most {
+            if need == Need::Drawn {
+                state.throttled_drawn = true;
+            }
+            return still;
+        }
+        state.pending.insert(key.clone());
         let weak = Rc::downgrade(&self.0);
         let job = rt().spawn(made(
             cache.clone(),
@@ -846,12 +854,22 @@ async fn made(
     decoded.map(|decoded| Decoded { rough, ..decoded })
 }
 impl State {
+    /// Returns true once when a visible `Need::Drawn` image was deferred and a slot is now free.
+    fn wake_throttled(&mut self) -> bool {
+        if self.pending.len() < PENDING {
+            std::mem::take(&mut self.throttled_drawn)
+        } else {
+            false
+        }
+    }
+
     /// Takes in a picture that was asked for, or that there is none. Returns whether the page is another
     /// one with it.
     fn arrived(&mut self, key: Key, room: u32, made: Option<Decoded>, cx: &mut App) -> bool {
         if !self.pending.remove(&key) {
             return false;
         }
+        let wake = self.wake_throttled();
         let before = self.ready.remove(&key);
         let used = before.as_ref().map_or(Used(self.frame, false), |old| old.used);
         let failures = before
@@ -866,7 +884,7 @@ impl State {
                 _ => (failures == 0, Entry::missing(used, again)),
             };
             self.ready.insert(key, entry);
-            return news;
+            return news || wake;
         };
         // The page keeps the color it took from the small file.
         let dominant_rgb = before
@@ -1139,6 +1157,22 @@ mod tests {
         assert_eq!(missed(later), ["elsewhere", "shown", "soon"]);
         art.0.borrow_mut().frame = 20;
         assert!(missed(later).is_empty());
+    }
+    #[test]
+    fn throttled_drawn_wakes_windows_when_pending_slot_frees() {
+        let mut state = State::default();
+        let key: Key = ("blocked".into(), 384, false);
+        state.pending.insert(key.clone());
+        state.throttled_drawn = true;
+        // Still blocked until the slot is freed; once freed below PENDING, wake_throttled triggers.
+        for n in 0..PENDING {
+            state.pending.insert((format!("busy-{n}"), 384, false));
+        }
+        assert!(!state.wake_throttled());
+        assert!(state.throttled_drawn);
+        state.pending.clear();
+        assert!(state.wake_throttled());
+        assert!(!state.throttled_drawn);
     }
     #[test]
     fn a_banner_covers_its_frame_and_moves_with_the_page() {

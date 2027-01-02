@@ -9,7 +9,10 @@ use crate::{
     },
     locale::tr,
     locale_format::{Arg, plural, text},
-    services::{downloads::Torrent, own_posters::Screen},
+    services::{
+        downloads::{Seen, Torrent},
+        own_posters::Screen,
+    },
 };
 use gpui::{
     AnyElement, Div, FontWeight, PathBuilder, SharedString, Stateful, canvas, div, linear_color_stop,
@@ -203,6 +206,28 @@ fn name(text: impl Into<SharedString>) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(rgb(dialog::TEXT))
         .child(text.into())
+}
+
+/// Wraps a `Stateful<Div>` row into an outer column item for `near::Walk`.
+fn row_box(row: Stateful<Div>) -> Option<Div> {
+    Some(div().flex_none().w_full().flex().flex_col().child(row))
+}
+
+/// Derives a height-cache key for a download row without invalidating on progress ticks.
+fn item_row_key(scope: (&str, &str), item: &DownloadItem, playing: bool, seen: Option<Seen>) -> near::RowKey {
+    let seen_shown = seen.is_some_and(|s| s.watched || s.left_ms > 0 || s.progress > 0.);
+    near::row_key(
+        &(scope.0, scope.1, &item.id),
+        &(
+            &item.title,
+            &item.episode_title,
+            item.status as u8,
+            &item.error_message,
+            item.torrent_source.is_some(),
+            playing,
+            seen_shown,
+        ),
+    )
 }
 
 /// The page draws with the theme's colours and the posters' corners.
@@ -536,6 +561,19 @@ impl View<'_, '_> {
         line.child(about)
     }
 
+    fn walk(&self, series: bool) -> near::Walk {
+        let scroll = &self.a.page_scroll;
+        let look = (
+            f32::from(scroll.bounds().size.width).round() as i32,
+            series,
+            self.a.download_queue.loaded,
+        );
+        self.a
+            .download_queue
+            .heights
+            .walk(scroll, self.a.spatial.page_ahead(), look, 12.)
+    }
+
     fn all(&self, list: Div) -> Div {
         let (items, cx) = (&self.a.download_queue.items, self.cx);
         if items.is_empty() {
@@ -548,6 +586,7 @@ impl View<'_, '_> {
         let titles = plural(cx, keys, ["%1$d title", "%1$d titles"], titles.len() as i32);
         let summary = joined([Some(titles), Some(together(items, cx))]);
         let mut list = list.child(self.summary(summary));
+        let mut walk = self.walk(false);
         let active: Vec<&DownloadItem> = items
             .iter()
             .filter(|item| item.status != DownloadStatus::Completed)
@@ -560,26 +599,53 @@ impl View<'_, '_> {
                 _ if has(DownloadStatus::Paused) => Some(tr(cx, "downloads_resume_all", "Resume all")),
                 _ => None,
             };
-            let every = every.map(|every| {
-                let accent = shell::colors(self.a).secondary.to_rgb_u32();
-                press("downloads-all", every, cx, Player::toggle_all_downloads)
-                    .rounded(px(6.))
-                    .text_size(px(17.28))
-                    .line_height(px(21.6))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(accent))
-                    .child(every)
-                    .into_any_element()
-            });
-            let label = tr(cx, "downloads_section_active", "Active");
-            list = list.child(self.section(label.into(), every));
-            list = list.children(active.into_iter().map(|item| self.active(item, false)));
+            let every_state = every.is_some();
+            let header_key = near::row_key(&("all", "section", "active"), &every_state);
+            list = list.children(walk.row(header_key, || {
+                let every = every.map(|every| {
+                    let accent = shell::colors(self.a).secondary.to_rgb_u32();
+                    press("downloads-all", every, cx, Player::toggle_all_downloads)
+                        .rounded(px(6.))
+                        .text_size(px(17.28))
+                        .line_height(px(21.6))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(accent))
+                        .child(every)
+                        .into_any_element()
+                });
+                let label = tr(cx, "downloads_section_active", "Active");
+                Some(self.section(label.into(), every))
+            }));
+            for item in active {
+                let playing = self.a.download_queue.torrent(item) == Some(Torrent::Playing);
+                let key = item_row_key(("all", "active"), item, playing, None);
+                list = list.children(walk.row(key, || row_box(self.active(item, false))));
+            }
         }
         let there = entries(items);
         if !there.is_empty() {
+            let header_key = near::row_key(&("all", "section", "downloaded"), &there.len());
             let label = tr(cx, "downloads_section_downloaded", "Downloaded");
-            list = list.child(self.section(label.into(), None));
-            list = list.children(there.iter().map(|entry| self.entry(entry)));
+            list = list.children(walk.row(header_key, || Some(self.section(label.into(), None))));
+            for entry in &there {
+                let key = match entry {
+                    Entry::Film(item) => {
+                        let seen = self.a.download_queue.seen(item);
+                        item_row_key(("all", "film"), item, false, Some(seen))
+                    }
+                    Entry::Series {
+                        episodes: parts,
+                        downloading,
+                    } => {
+                        let cover = &parts[0];
+                        near::row_key(
+                            &("all", "series", &cover.parent_meta_id),
+                            &(&cover.title, *downloading > 0),
+                        )
+                    }
+                };
+                list = list.children(walk.row(key, || row_box(self.entry(entry))));
+            }
         }
         list
     }
@@ -602,23 +668,32 @@ impl View<'_, '_> {
             watched,
         ];
         let mut list = list.child(self.summary(joined(summary)));
+        let mut walk = self.walk(true);
         let mut seasons: BTreeMap<i32, Vec<&DownloadItem>> = BTreeMap::new();
         for item in &items {
             let season = item.season_number.unwrap_or_default();
             seasons.entry(season).or_default().push(item);
         }
         for (season, items) in seasons {
-            let label = match season {
-                0 => tr(cx, "episodes_specials", "Specials").to_owned(),
-                _ => text(cx, "episodes_season", "Season %1$d", &[Arg::Number(season)]),
-            };
-            let about = joined([
-                Some(episodes(items.len(), cx)),
-                Some(together(items.iter().copied(), cx)),
-            ]);
-            let about = small(about, dialog::MUTED).into_any_element();
-            list = list.child(self.section(label, Some(about)));
-            list = list.children(items.into_iter().map(|item| self.episode(item)));
+            let header_key = near::row_key(&(id, "season", season), &items.len());
+            list = list.children(walk.row(header_key, || {
+                let label = match season {
+                    0 => tr(cx, "episodes_specials", "Specials").to_owned(),
+                    _ => text(cx, "episodes_season", "Season %1$d", &[Arg::Number(season)]),
+                };
+                let about = joined([
+                    Some(episodes(items.len(), cx)),
+                    Some(together(items.iter().copied(), cx)),
+                ]);
+                let about = small(about, dialog::MUTED).into_any_element();
+                Some(self.section(label, Some(about)))
+            }));
+            for item in items {
+                let seen = a.download_queue.seen(item);
+                let playing = a.download_queue.torrent(item) == Some(Torrent::Playing);
+                let key = item_row_key((id, "episode"), item, playing, Some(seen));
+                list = list.children(walk.row(key, || row_box(self.episode(item))));
+            }
         }
         list
     }
@@ -710,8 +785,13 @@ pub(super) fn view(series: Option<&str>, a: &Desktop, window: &gpui::Window, cx:
         .size_full()
         .overflow_y_scroll()
         .track_scroll(scroll)
+        .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
         .child(list);
-    let bar = scrollbar::vertical("downloads-bar", scroll, scrollbar::Tone::themed(a));
+    let bar = scrollbar::vertical(
+        "downloads-bar",
+        scrollbar::Target::Area(scroll.clone(), scrollbar::Drawn::OnScreen),
+        scrollbar::Tone::themed(a),
+    );
     let body = div().relative().flex_1().min_h_0().w_full();
     div()
         .size_full()
@@ -974,5 +1054,15 @@ mod tests {
             Some("Name".into()),
         ]);
         assert_eq!(line, "S1 E2 • Name");
+    }
+
+    #[test]
+    fn item_row_key_is_stable_across_progress_ticks() {
+        let mut active = item("film", "film", None, false, 1);
+        let initial = item_row_key(("all", "active"), &active, false, None);
+        active.downloaded_bytes = 512_000;
+        assert_eq!(initial, item_row_key(("all", "active"), &active, false, None));
+        active.error_message = Some("disk full".into());
+        assert_ne!(initial, item_row_key(("all", "active"), &active, false, None));
     }
 }

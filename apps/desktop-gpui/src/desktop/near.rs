@@ -3,7 +3,8 @@
 use gpui::{Canvas, Div, ScrollHandle, canvas, div, prelude::*, px};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, hash_map::DefaultHasher},
+    hash::{Hash, Hasher},
     ops::Range,
     rc::Rc,
 };
@@ -51,6 +52,16 @@ pub(super) fn cards(
 
 /// A row, by where its content is kept: other content has another place.
 pub(super) type RowKey = (usize, usize);
+
+/// Derives a cache key from a row's stable identity and height-affecting state.
+pub(super) fn row_key(identity: &(impl Hash + ?Sized), state: &(impl Hash + ?Sized)) -> RowKey {
+    let mut id_hash = DefaultHasher::new();
+    identity.hash(&mut id_hash);
+    let mut state_hash = DefaultHasher::new();
+    identity.hash(&mut state_hash);
+    state.hash(&mut state_hash);
+    (id_hash.finish() as usize, state_hash.finish() as usize)
+}
 
 /// What the height of every row depends on: the width of the posters, whether they are wide and whether
 /// they have no names.
@@ -359,5 +370,13 @@ mod tests {
         assert_eq!(drawn(None, look), [1, 2, 3, 4]);
         // With another look they have other heights.
         assert_eq!(drawn(None, (200, false, true)).len(), 10);
+    }
+
+    #[test]
+    fn row_key_tracks_identity_and_height_affecting_state() {
+        let base = row_key("addon-a", &(false, false));
+        assert_eq!(base, row_key("addon-a", &(false, false)));
+        assert_ne!(base, row_key("addon-a", &(true, false)));
+        assert_ne!(base, row_key("addon-b", &(false, false)));
     }
 }

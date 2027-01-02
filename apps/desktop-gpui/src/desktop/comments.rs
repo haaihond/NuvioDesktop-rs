@@ -330,8 +330,17 @@ fn blank(started: Instant) -> Div {
         .child(bone(64., 10.))
 }
 
+fn visible_comments(total: usize, offset: f32, width: f32, pad: f32) -> near::Part {
+    near::cards(
+        offset.max(0.),
+        width,
+        (pad, 12.),
+        std::iter::repeat_n(340., total),
+    )
+}
+
 /// The row of comments, which goes on by itself towards its end.
-pub(super) fn section(a: &Desktop, pad: f32, cx: &Context<Player>) -> Div {
+pub(super) fn section(a: &Desktop, width: f32, pad: f32, cx: &Context<Player>) -> Div {
     let c = &a.comments;
     if let Some(error) = &c.error {
         return div()
@@ -347,17 +356,32 @@ pub(super) fn section(a: &Desktop, pad: f32, cx: &Context<Player>) -> Div {
             );
     }
     let started = a.details_ui.started(cx);
-    let mut cards = div().flex().gap(px(12.)).px(px(pad));
-    if c.loading == Some(1) {
-        cards = cards.children((0..3).map(|_| blank(started)));
-    } else {
-        cards = cards
-            .children(c.rows.iter().enumerate().map(|(i, item)| card(item, i, a, cx)))
-            .children(c.loading.map(|_| blank(started)));
-    }
     let rows = &a.details_ui.rows;
     let key = home_scroll::ShelfKey::Collection("title-comments".into());
     let handle = rows.handle(key.clone());
+    let cards = if c.loading == Some(1) {
+        div()
+            .flex()
+            .gap(px(12.))
+            .px(px(pad))
+            .children((0..3).map(|_| blank(started)))
+    } else {
+        let total = c.rows.len() + usize::from(c.loading.is_some());
+        let visible = visible_comments(total, -f32::from(handle.offset().x), width, pad);
+        let mut row = div()
+            .flex()
+            .gap(px(12.))
+            .pl(px(pad + visible.before))
+            .pr(px(pad + visible.after));
+        for i in visible.cards {
+            if let Some(item) = c.rows.get(i) {
+                row = row.child(card(item, i, a, cx));
+            } else {
+                row = row.child(blank(started));
+            }
+        }
+        row
+    };
     let count = c.rows.len();
     let more = c.more().then(|| {
         let (player, next) = (cx.weak_entity(), c.page + 1);
@@ -703,5 +727,17 @@ mod tests {
             assert_eq!(readable(&item, false), None);
             assert_eq!(readable(&item, true).as_deref(), Some("SECRET ENDING"));
         }
+    }
+
+    #[test]
+    fn comments_row_draws_only_cards_near_the_viewport() {
+        let part = visible_comments(500, 10_000., 1200., 28.);
+        let stride = 352.;
+        assert!(part.cards.len() < 12);
+        assert_eq!(part.before, part.cards.start as f32 * stride);
+        assert_eq!(
+            part.before + part.cards.len() as f32 * stride + part.after,
+            500. * stride
+        );
     }
 }

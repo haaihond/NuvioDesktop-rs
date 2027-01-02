@@ -193,7 +193,7 @@ fn one(key: Key, m: &Arc<MetaDetails>, a: &Desktop, place: Place, header: bool, 
         Key::Cast => titled(tr(cx, "settings_meta_cast", "Cast").into(), cast(m, a, place, cx)),
         Key::Comments => titled(
             tr(cx, "detail_comments_title", "Comments").into(),
-            comments::section(a, place.pad, cx),
+            comments::section(a, place.width, place.pad, cx),
         ),
         Key::Trailers => {
             let title = tr(cx, "detail_trailers_title", "Trailers");
@@ -363,11 +363,28 @@ fn initials(name: &str) -> String {
     }
 }
 
+fn visible_cast(count: usize, offset: f32, place: Place, sizes: [f32; 5]) -> near::Part {
+    near::cards(
+        offset.max(0.),
+        place.width,
+        (place.pad, sizes[2]),
+        std::iter::repeat_n(sizes[1], count),
+    )
+}
+
 fn cast(m: &MetaDetails, a: &Desktop, place: Place, cx: &Context<Player>) -> Div {
     let sizes = cast_size(place.inner());
-    let mut people = div().flex().items_start().gap(px(sizes[2])).px(px(place.pad));
-    for (n, person) in m.cast.iter().enumerate() {
-        people = people.child(portrait(person, n, sizes, a, cx));
+    let key = ShelfKey::Collection("title-cast".into());
+    let offset = -f32::from(a.details_ui.rows.handle(key).offset().x);
+    let visible = visible_cast(m.cast.len(), offset, place, sizes);
+    let mut people = div()
+        .flex()
+        .items_start()
+        .gap(px(sizes[2]))
+        .pl(px(place.pad + visible.before))
+        .pr(px(place.pad + visible.after));
+    for n in visible.cards {
+        people = people.child(portrait(&m.cast[n], n, sizes, a, cx));
     }
     div().child(shelf("title-cast", people, a, place, cx))
 }
@@ -680,5 +697,20 @@ mod tests {
         assert_eq!(initials("Person de Teste"), "PT");
         assert_eq!(initials("mononym"), "MO");
         assert_eq!(initials(" "), "");
+    }
+
+    #[test]
+    fn cast_row_draws_only_portraits_near_the_viewport() {
+        let place = Place {
+            width: 1200.,
+            pad: 28.,
+        };
+        let sizes = cast_size(place.inner());
+        let stride = sizes[1] + sizes[2];
+        let total = 200. * stride;
+        let part = visible_cast(200, 4_000., place, sizes);
+        assert!(part.cards.len() < 28);
+        assert_eq!(part.before, part.cards.start as f32 * stride);
+        assert_eq!(part.before + part.cards.len() as f32 * stride + part.after, total);
     }
 }

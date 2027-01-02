@@ -36,6 +36,7 @@ pub(in crate::desktop) struct DownloadQueue {
     /// The one whose actions are open, and the one that is about to be deleted.
     pub(super) actions: Option<(String, FocusHandle)>,
     pub(super) deleting: Option<(String, FocusHandle)>,
+    pub(super) heights: crate::desktop::near::Rows,
 }
 impl Drop for DownloadQueue {
     fn drop(&mut self) {

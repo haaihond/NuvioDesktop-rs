@@ -77,6 +77,8 @@ pub(super) struct State {
     pub(super) budget: Option<usize>,
     pub(super) ready: HashMap<Key, Entry>,
     pub(super) pending: HashSet<Key>,
+    /// True when a visible `Need::Drawn` image was skipped due to `PENDING`.
+    pub(super) throttled_drawn: bool,
     pub(super) bytes: usize,
     pub(super) frame: u64,
     /// How wide a picture is that fills the window, and the longest sides of a poster and of a card of
