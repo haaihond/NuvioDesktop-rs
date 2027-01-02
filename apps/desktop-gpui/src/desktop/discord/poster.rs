@@ -67,26 +67,56 @@ fn public_host(host: Host<&str>) -> bool {
 fn embedded_image(url: &Url) -> Option<String> {
     let path = url.path();
     let lower = path.to_ascii_lowercase();
-    for scheme in ["https://", "http://"] {
-        if let Some(start) = lower.find(scheme) {
-            let rest = &url[url::Position::BeforePath..url::Position::AfterQuery];
-            return Some(rest[start..].to_owned());
+    if let Some(start) = [lower.find("https://"), lower.find("http://")]
+        .into_iter()
+        .flatten()
+        .min()
+    {
+        let rest = &url[url::Position::BeforePath..url::Position::AfterQuery];
+        return Some(rest[start..].to_owned());
+    }
+    if let Some((start, scheme_len)) = ["https%3a%2f%2f", "http%3a%2f%2f"]
+        .into_iter()
+        .filter_map(|scheme| lower.find(scheme).map(|pos| (pos, scheme.len())))
+        .min()
+    {
+        // Some caches encode only the scheme. Keep literal path components
+        // unless the entire image path was encoded into one cache segment.
+        let tail = &path[start..];
+        let segment = tail.split('/').next()?;
+        let encoded = if segment[scheme_len..].to_ascii_lowercase().contains("%2f") {
+            segment
+        } else {
+            tail
+        };
+        return Some(percent_decode_str(encoded).decode_utf8().ok()?.into_owned());
+    }
+    let mut fallback = None;
+    for pair in url.query()?.split('&') {
+        let Some((key, raw)) = pair.split_once('=') else {
+            continue;
+        };
+        // Preserve escapes and '+' in a literal URL. Decode only wrapped URLs.
+        let lower = raw.to_ascii_lowercase();
+        let value = if lower.starts_with("http://") || lower.starts_with("https://") {
+            raw.into()
+        } else {
+            percent_decode_str(raw).decode_utf8_lossy()
+        };
+        if !Url::parse(&value).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host()) {
+            continue;
+        }
+        match key.trim().to_ascii_lowercase().as_str() {
+            "url" | "u" | "src" | "image" | "img" | "poster" | "target" | "uri" | "file" | "link" => {
+                return Some(value.into_owned());
+            }
+            "referer" | "referrer" | "origin" | "redirect" | "callback" | "return" | "return_url"
+            | "next" => continue,
+            _ if fallback.is_none() => fallback = Some(value.into_owned()),
+            _ => {}
         }
     }
-    for segment in url.path_segments()? {
-        let lower = segment.to_ascii_lowercase();
-        if lower.starts_with("https%3a%2f%2f") || lower.starts_with("http%3a%2f%2f") {
-            return Some(percent_decode_str(segment).decode_utf8().ok()?.into_owned());
-        }
-    }
-    // Ignore unrelated URLs such as the referrer or a redirect target.
-    url.query_pairs().find_map(|(key, value)| {
-        matches!(
-            key.to_ascii_lowercase().as_str(),
-            "url" | "u" | "src" | "image" | "img" | "poster" | "target" | "uri" | "file" | "link"
-        )
-        .then(|| value.into_owned())
-    })
+    fallback
 }
 
 #[cfg(test)]
@@ -104,6 +134,19 @@ mod tests {
             "http://localhost/poster/http://cache.lan/?poster=https%3A%2F%2Fimg.example%2Fposter.jpg%3Fw%3D500",
         ] {
             assert_eq!(public_poster(url).as_deref(), Some(image), "{url}");
+        }
+    }
+
+    #[test]
+    fn cache_paths_and_queries_preserve_the_complete_image_url() {
+        let image = "https://img.example/a+b%20c.jpg";
+        for cache in [
+            "http://localhost/resize:https%3A%2F%2Fimg.example/a+b%2520c.jpg",
+            "http://localhost/?url=&src=https://img.example/a+b%20c.jpg",
+            "http://localhost/?art=https%3A%2F%2Fimg.example%2Fa+b%2520c.jpg",
+            "http://localhost/?art=https://other.example/&poster=https://img.example/a+b%20c.jpg",
+        ] {
+            assert_eq!(public_poster(cache).as_deref(), Some(image), "{cache}");
         }
     }
 
