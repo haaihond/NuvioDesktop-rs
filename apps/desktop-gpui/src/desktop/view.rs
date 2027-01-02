@@ -563,6 +563,11 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
         _ => None,
     };
     let stretch = stretch.cloned();
+    let swipes = (cfg!(target_os = "macos")
+        && matches!(a.page, Page::Section(Section::Home))
+        && super::home::shows_hero_slot(a)
+        && a.home.slides.len() > 1)
+        .then(|| super::home::scroll_swipes(a, (width - rail).max(1.), cx));
     let wheel = stretch.as_ref().map(|stretch| stretch.area(position));
     let drag = (scrolls && drags).then(|| {
         a.page_mover
@@ -581,6 +586,7 @@ pub fn render(v: &mut Player, window: &mut Window, cx: &mut Context<Player>) -> 
             .min_h_0()
             .w_full()
             .children(drag)
+            .children(swipes)
             .children(wheel)
             .child(scroller)
             .children(bar),

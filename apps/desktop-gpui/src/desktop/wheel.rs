@@ -10,7 +10,7 @@ use gpui::{
     canvas, point, prelude::*, px,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -21,6 +21,15 @@ const NOTCH: f32 = 3.;
 const JUMP: f32 = 6.;
 /// `MaxAnimationDuration`. A shorter way takes a millisecond for each pixel (`AnimationSpeed`).
 const LONGEST: f32 = 100.;
+
+thread_local! {
+    static STEPS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the scroll that is handled now is a step of the wheel, which looks like one of a trackpad.
+pub(super) fn steps() -> bool {
+    STEPS.get()
+}
 
 /// How far a line of the wheel moves a list that shows this much, on a screen of this scale.
 fn line(shows: f32, scale: f32) -> f32 {
@@ -205,7 +214,9 @@ impl Wheel {
             }
             (event, done)
         };
+        STEPS.set(true);
         window.dispatch_event(PlatformInput::Scroll(event), cx);
+        STEPS.set(false);
         if !done {
             window.on_next_frame(move |window, cx| self.go(id, still, window, cx));
         }
