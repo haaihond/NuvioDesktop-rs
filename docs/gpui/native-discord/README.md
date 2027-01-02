@@ -9,6 +9,11 @@ gets the movie or series title, a public poster when available, and the episode
 number and name when known. The app supplies both the activity name and details
 so clients that ignore custom names can still show the title.
 
+Discord receives the public catalog poster URL when it fits the 300-character
+limit. If the poster is missing, private, authenticated or too long, Discord
+can fetch artwork from images.metahub.space using the title’s public IMDb ID.
+The fallback applies only to eligible Discord playback.
+
 Discord advances the timer using a start time and, once the duration is known,
 an end time. Seeking or resuming updates the timer. Pausing keeps the title
 and poster, adds “Paused” and removes the timer. If Discord rejects the rich

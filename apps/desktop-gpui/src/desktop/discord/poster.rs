@@ -4,6 +4,21 @@ use nuvio_net::target_guard::is_local_ip;
 use percent_encoding::percent_decode_str;
 use url::{Host, Url};
 
+/// Require a public catalog ID even when the supplied artwork is usable.
+/// Never put a provider ID, stream URL or private cache address in the fallback.
+pub(super) fn activity_poster(raw: Option<&str>, imdb: Option<&str>, parent: &str) -> Option<String> {
+    let id = imdb.into_iter().chain([parent]).find(|id| {
+        id.strip_prefix("tt").is_some_and(|digits| {
+            (7..=12).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+        })
+    })?;
+    let poster = raw.and_then(public_poster);
+    Some(
+        nuvio_discord::to_discord_activity_image(poster.as_deref())
+            .unwrap_or_else(|| format!("https://images.metahub.space/poster/medium/{id}/img")),
+    )
+}
+
 pub(super) fn public_poster(raw: &str) -> Option<String> {
     let mut candidate = raw.trim().to_owned();
     // Match Nuvio Desktop's limit of two nested image proxies.
@@ -122,6 +137,30 @@ fn embedded_image(url: &Url) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activity_uses_catalog_art_first_and_only_falls_back_with_a_public_id() {
+        let image = "https://img.example/movie.jpg";
+        assert_eq!(
+            activity_poster(Some(image), None, "tt1160419").as_deref(),
+            Some(image)
+        );
+        assert_eq!(activity_poster(Some(image), None, "provider:123"), None);
+        let long = format!("{image}?size={}", "x".repeat(300));
+        for raw in [
+            None,
+            Some("http://localhost/cache"),
+            Some("https://img.example/art?token=private"),
+            Some(long.as_str()),
+        ] {
+            let url = activity_poster(raw, Some("tt1160419"), "provider:123").unwrap();
+            assert_eq!(url, "https://images.metahub.space/poster/medium/tt1160419/img");
+        }
+        assert_eq!(
+            activity_poster(None, Some("tt1160419?token=private"), "provider:123"),
+            None
+        );
+    }
 
     #[test]
     fn public_artwork_can_be_wrapped_in_a_local_poster_cache() {

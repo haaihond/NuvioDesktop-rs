@@ -40,18 +40,15 @@ fn public_playback(session: &WatchProgressPlaybackSession) -> Option<PublicPlayb
     {
         return None;
     }
-    let public_id = |id: &str| {
-        id.strip_prefix("tt").is_some_and(|digits| {
-            (7..=12).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
-        })
-    };
-    if !session.imdb_id.as_deref().is_some_and(public_id) && !public_id(&session.parent_meta_id) {
-        return None;
-    }
+    let poster_url = poster::activity_poster(
+        session.poster.as_deref(),
+        session.imdb_id.as_deref(),
+        &session.parent_meta_id,
+    )?;
     Some(PublicPlayback {
         title: session.title.clone(),
         episode_label: episode_label(session),
-        poster_url: public_poster(session),
+        poster_url: Some(poster_url),
     })
 }
 
