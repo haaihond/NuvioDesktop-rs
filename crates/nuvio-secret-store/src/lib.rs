@@ -91,10 +91,8 @@ pub fn prepare_storage(
             key.bytes.fill(0);
             Some(std::sync::Arc::new(cipher))
         }
-        Err(_) => {
-            log::warn!(
-                "OS secret store unavailable; provider credentials are disabled until it can be unlocked."
-            );
+        Err(error) => {
+            log::warn!("Provider credentials are disabled: {error}");
             None
         }
     };
@@ -123,6 +121,30 @@ pub fn prepare_os_storage(
 
 fn key_from(bytes: &[u8]) -> Option<[u8; 32]> {
     bytes.try_into().ok()
+}
+
+/// The data key as text. Secrets are declared as text to the Secret Service, and KWallet refuses
+/// one that is not UTF-8.
+#[cfg(any(target_os = "linux", test))]
+fn key_text(key: &[u8; 32]) -> String {
+    key.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Reads [`key_text`], or the bytes themselves, as macOS and older versions on Linux keep them.
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
+fn stored_key(secret: &[u8]) -> Option<[u8; 32]> {
+    if let Some(key) = key_from(secret) {
+        return Some(key);
+    }
+    let text = std::str::from_utf8(secret).ok()?;
+    if text.len() != 64 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut key = [0; 32];
+    for (at, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[at * 2..at * 2 + 2], 16).ok()?;
+    }
+    Some(key)
 }
 
 #[cfg(windows)]
@@ -243,7 +265,7 @@ mod platform {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod platform {
-    use super::{ACCOUNT, DataKey, KeySource, SERVICE, SecretStoreError, key_from};
+    use super::{ACCOUNT, DataKey, KeySource, SERVICE, SecretStoreError, stored_key};
     use std::path::Path;
 
     const SOURCE: KeySource = if cfg!(target_os = "macos") {
@@ -260,7 +282,7 @@ mod platform {
             .map_err(|error| SecretStoreError::Unavailable(error.to_string()))?;
         let mut replaced = false;
         match entry.get_secret() {
-            Ok(secret) => match key_from(&secret) {
+            Ok(secret) => match stored_key(&secret) {
                 Some(bytes) => {
                     return Ok(DataKey {
                         bytes,
@@ -278,9 +300,11 @@ mod platform {
             Err(error) => return Err(SecretStoreError::Unavailable(error.to_string())),
         }
         let bytes = generate();
-        entry
-            .set_secret(&bytes)
-            .map_err(|error| SecretStoreError::Failed(error.to_string()))?;
+        #[cfg(target_os = "linux")]
+        let stored = entry.set_password(&super::key_text(&bytes));
+        #[cfg(target_os = "macos")]
+        let stored = entry.set_secret(&bytes);
+        stored.map_err(|error| SecretStoreError::Failed(error.to_string()))?;
         Ok(DataKey {
             bytes,
             source: SOURCE,
@@ -405,6 +429,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_data_key_is_kept_as_text_and_older_ones_are_still_read() {
+        let key: [u8; 32] = std::array::from_fn(|at| 255 - at as u8 * 8);
+        assert!(std::str::from_utf8(&key).is_err(), "a key is not text by itself");
+        let text = key_text(&key);
+        assert_eq!(text.len(), 64);
+        assert_eq!(stored_key(text.as_bytes()), Some(key));
+        assert_eq!(stored_key(&key), Some(key));
+        // What a KWallet from before May 2026 made of a key that is not text.
+        assert_eq!(stored_key(String::from_utf8_lossy(&key).as_bytes()), None);
+        assert_eq!(stored_key(b""), None);
+        assert_eq!(stored_key("g".repeat(64).as_bytes()), None);
     }
 
     #[test]
