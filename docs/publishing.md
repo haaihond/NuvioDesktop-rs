@@ -49,7 +49,8 @@ access. It stages the installers, `SHA256SUMS` and `gpui-release.json`, verifies
 bytes and checks the published tag. It never replaces existing assets or moves a tag.
 
 If a job fails, inspect the logs and use **Re-run failed jobs** before the artifacts expire.
-An interrupted upload can resume on the same draft with identical files. If the bytes or source
-differ, inspect the draft and resolve the conflict before retrying. After publication check
+The publisher then uses the newest artifact of each platform. An interrupted upload or
+publication can resume on the same draft with identical files and a tag at the same commit. If the
+bytes or source differ, inspect the draft and resolve the conflict before retrying. After publication check
 [Releases](https://github.com/haaihond/NuvioDesktop-rs/releases) and [update discovery](updater.md).
 Signing and notarization are separate from these checks.

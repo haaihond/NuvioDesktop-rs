@@ -103,9 +103,11 @@ def notes(value, source):
                            short=source[:7], repo=repo, download=download, changes=changes, compare=compare).strip()
 
 
-def ensure_untagged(tag):
+def ensure_untagged(tag, source=None):
+    """Stops if the tag exists, unless an interrupted publication left it at `source`."""
     refs = api(f"git/matching-refs/tags/{tag}")
-    check(all(r["ref"] != "refs/tags/" + tag for r in refs), f"{tag} already exists")
+    check(all(r["ref"] != "refs/tags/" + tag or source and r["object"]["sha"] == source for r in refs),
+          f"{tag} already exists")
 
 
 def plan(value, source):
@@ -190,8 +192,9 @@ def collect(base, platforms, source, version):
 
 def unpack(base, entries, title, names, version):
     matches = [a for a in entries if a["name"] == title and not a["expired"]]
-    check(len(matches) == 1, f"Expected exactly one current artifact named {title}")
-    artifact = matches[0]
+    check(matches, f"Expected a current artifact named {title}")
+    # A job that is run again leaves the artifact of its failed attempt behind.
+    artifact = max(matches, key=lambda a: a["id"])
     zip_path = base / (title + ".zip")
     with zip_path.open("wb") as target:
         subprocess.run(["gh", "api", f"repos/{REPO}/actions/artifacts/{artifact['id']}/zip"],
@@ -243,7 +246,7 @@ def publish(base, version, source):
     tag = "v" + version
     mode = os.environ["MODE"]
     check(mode in {"draft", "publish"} and os.environ["RELEASE_TAG"] == tag, "Unexpected release plan")
-    ensure_untagged(tag)
+    ensure_untagged(tag, source)
     validate_ci(source)
     packages = collect(base, PLATFORMS, source, version)
     check(checksum(debian(packages)) == os.environ["VERIFIED_DEB"], "Linux package changed after verification")
@@ -281,12 +284,20 @@ def publish(base, version, source):
     ready = draft_assets()
     verify(ready)
     check(ready.keys() == files.keys(), "Incomplete upload")
-    ensure_untagged(tag)
+    ensure_untagged(tag, source)
     if mode == "draft":
         report("Review draft", api(path)["html_url"])
         return
-    release = api(path, "--method", "PATCH", "-F", "draft=false", "-F", "prerelease=true",
-                  "-f", "make_latest=false", "-f", "target_commitish=" + source)
+    for wait in (10, 30, None):
+        try:
+            release = api(path, "--method", "PATCH", "-F", "draft=false", "-F", "prerelease=true",
+                          "-f", "make_latest=false", "-f", "target_commitish=" + source)
+            break
+        except (subprocess.CalledProcessError, json.JSONDecodeError):
+            # GitHub can lose the answer. Sending the same values again changes nothing more.
+            if wait is None:
+                raise
+            time.sleep(wait)
     check(not release["draft"] and release["prerelease"], "Expected a published prerelease")
     check(api("git/ref/tags/" + tag)["object"]["sha"] == source, "Unexpected published tag")
     report("Published beta", release["html_url"])
