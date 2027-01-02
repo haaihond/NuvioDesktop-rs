@@ -90,10 +90,15 @@ impl Data {
                     .filter(|id| !id.is_empty())
                     .unwrap_or_else(|| action.video_id.clone()),
             )
-        } else if m.kind == "movie" {
-            Some(m.default_video_id.clone().unwrap_or_else(|| m.id.clone()))
+        } else if m.kind == "movie" || m.videos.is_empty() {
+            Some(
+                m.default_video_id
+                    .clone()
+                    .filter(|id| !id.trim().is_empty())
+                    .unwrap_or_else(|| m.id.clone()),
+            )
         } else {
-            m.default_video_id.clone().filter(|_| m.videos.is_empty())
+            None
         };
         let movie_resume = !series
             && entries.iter().any(|e| {
@@ -263,6 +268,50 @@ mod tests {
                 .unwrap()
                 .watched
         );
+    }
+
+    #[test]
+    fn empty_video_non_movie_titles_fall_back_to_meta_id() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let data = Data::new(db, 1, 1).unwrap();
+        let mut channel = MetaDetails {
+            id: "live-channel-1".into(),
+            kind: "tv".into(),
+            name: "Live channel".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            data.details_state(&channel).unwrap().target.as_deref(),
+            Some("live-channel-1")
+        );
+
+        channel.default_video_id = Some("custom-stream".into());
+        assert_eq!(
+            data.details_state(&channel).unwrap().target.as_deref(),
+            Some("custom-stream")
+        );
+
+        channel.default_video_id = Some("   ".into());
+        assert_eq!(
+            data.details_state(&channel).unwrap().target.as_deref(),
+            Some("live-channel-1")
+        );
+
+        let unreleased = MetaDetails {
+            id: "upcoming-show".into(),
+            kind: "series".into(),
+            name: "Upcoming".into(),
+            videos: vec![MetaVideo {
+                id: "future-ep".into(),
+                available: true,
+                season: Some(1),
+                episode: Some(1),
+                released: Some("2099-01-01".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(data.details_state(&unreleased).unwrap().target, None);
     }
 }
 
