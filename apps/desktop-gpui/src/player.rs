@@ -1807,6 +1807,15 @@ mod tests {
         }
     }
 
+    /// Waits until mpv has opened the file. It lists the tracks a moment earlier, and ignores a
+    /// seek sent in between.
+    fn wait_for_file(session: &MpvSession) {
+        let until = Instant::now() + Duration::from_secs(20);
+        while !matches!(session.wait_event(0.05), Some(MpvEvent::FileLoaded)) {
+            assert!(Instant::now() < until, "the file never loaded");
+        }
+    }
+
     #[test]
     #[ignore = "requires libmpv and generated local media from tools/test-playback.sh"]
     fn real_profile_strip_sdh_keeps_dialogue() {
@@ -1832,16 +1841,11 @@ mod tests {
             let tracks = TrackPreferences::from_profile(prefs);
             let session = MpvSession::start(api, None, &cfg, &options).unwrap();
             tracks.style(&session, false);
-            let until = Instant::now() + Duration::from_secs(8);
-            let forced = loop {
-                if let Some(track) = session.tracks("sub").into_iter().find(|t| t.forced) {
-                    break track.id.parse().unwrap();
-                }
-                assert!(Instant::now() < until, "forced caption track never loaded");
-                session.wait_event(0.05);
-            };
-            session.select_subtitle_track(forced);
+            wait_for_file(&session);
+            let forced = session.tracks("sub").into_iter().find(|t| t.forced);
+            session.select_subtitle_track(forced.expect("no forced caption track").id.parse().unwrap());
             session.seek_to_ms(4_000);
+            let until = Instant::now() + Duration::from_secs(20);
             loop {
                 let text = session.string_or("sub-text", "");
                 if text.contains("Forced French fixture") {
@@ -1899,21 +1903,16 @@ mod tests {
         let session = MpvSession::start(api, None, &cfg, &options).unwrap();
         let mut tracks = TrackPreferences::from_profile(prefs);
         tracks.style(&session, false);
-        let until = Instant::now() + Duration::from_secs(8);
-        let plain_id = loop {
-            let _event = session.wait_event(0.05);
-            if let Some(track) = session
-                .tracks("sub")
-                .into_iter()
-                .find(|t| t.codec == "subrip" && t.language == "eng" && !t.forced)
-            {
-                break track.id.parse().unwrap();
-            }
-            assert!(Instant::now() < until, "generated SRT track never loaded");
-        };
+        wait_for_file(&session);
+        let plain = session
+            .tracks("sub")
+            .into_iter()
+            .find(|t| t.codec == "subrip" && t.language == "eng" && !t.forced)
+            .expect("no generated SRT track");
         session.set_paused(true);
-        session.select_subtitle_track(plain_id);
+        session.select_subtitle_track(plain.id.parse().unwrap());
         session.seek_to_ms(4_000);
+        let until = Instant::now() + Duration::from_secs(20);
         loop {
             let _event = session.wait_event(0.05);
             if session.string_or("sub-text", "").contains("Subtitle test") {

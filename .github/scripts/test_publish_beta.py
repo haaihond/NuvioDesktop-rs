@@ -72,9 +72,11 @@ class ReleaseTests(unittest.TestCase):
                     self.assertIn("/" + self.tag + "/" + name.format(self.value), preview)
 
     def test_existing_tag_and_mismatched_draft_are_rejected(self):
-        self.api.return_value = [{"ref": "refs/tags/" + self.tag}]
-        with self.assertRaises(SystemExit):
-            beta.ensure_untagged(self.tag)
+        self.api.return_value = [{"ref": "refs/tags/" + self.tag, "object": {"sha": SHA}}]
+        for source in (None, "b" * 40):
+            with self.assertRaises(SystemExit):
+                beta.ensure_untagged(self.tag, source)
+        beta.ensure_untagged(self.tag, SHA)
         self.api.return_value = [dict(tag_name=self.tag, draft=True, prerelease=True, target_commitish="main")]
         with self.assertRaises(SystemExit):
             beta.get_draft(self.value, SHA)
@@ -89,7 +91,7 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 beta.validate_ci(SHA)
 
-    def test_reject_foreign_run_and_missing_or_duplicate_artifacts(self):
+    def test_reject_foreign_run_and_missing_artifacts(self):
         run = dict(head_sha=SHA, head_branch="main", head_repository={"full_name": beta.REPO},
                    path=".github/workflows/linux-native.yml", event="workflow_dispatch")
         self.api.return_value = run
@@ -97,10 +99,16 @@ class ReleaseTests(unittest.TestCase):
             beta.collect(self.work, ["linux"], SHA, self.value)
         run["path"] = ".github/workflows/desktop-release.yml"
         entry = dict(name="linux-amd64-all-account-dist-" + SHA, expired=False)
-        for artifacts in ([], [dict(entry, expired=True)], [entry, entry]):
+        for artifacts in ([], [dict(entry, expired=True)]):
             self.api.side_effect = [run, {"artifacts": artifacts}]
             with self.assertRaisesRegex(SystemExit, "linux-amd64-all"):
                 beta.collect(self.work, ["linux"], SHA, self.value)
+
+    def test_rerun_uses_the_newest_artifact(self):
+        entries = [dict(id=i, name="title", expired=i == 9, digest="sha256:0") for i in (3, 7, 5, 9)]
+        with patch.object(beta.subprocess, "run") as run, self.assertRaisesRegex(SystemExit, "digest"):
+            beta.unpack(self.work, entries, "title", [], self.value)
+        self.assertIn("/artifacts/7/zip", run.call_args.args[0][2])
 
     def test_draft_then_publish_same_verified_files(self):
         packages = []
@@ -114,10 +122,13 @@ class ReleaseTests(unittest.TestCase):
                      assets=[], body="Reviewed notes", html_url="https://example.invalid/")
         uploaded = []
         published = []
+        lost = [beta.subprocess.CalledProcessError(1, "gh")]
 
         def api(path, *args):
             if path == "releases/14" and "PATCH" in args:
                 self.assertEqual(len(uploaded), 10)
+                if lost:
+                    raise lost.pop()
                 published.append(path)
                 return dict(draft, draft=False)
             if path == "releases/14":
@@ -141,6 +152,7 @@ class ReleaseTests(unittest.TestCase):
 
         self.api.side_effect = api
         self.enterContext(patch.object(beta, "validate_ci"))
+        self.enterContext(patch.object(beta.time, "sleep"))
         self.enterContext(patch.object(beta, "collect", return_value=packages))
         self.enterContext(patch.object(beta.subprocess, "run", side_effect=upload))
         os.environ.update(RELEASE_TAG=self.tag, VERIFIED_DEB=beta.checksum(beta.debian(packages)))
